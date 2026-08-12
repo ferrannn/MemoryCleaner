@@ -52,6 +52,10 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        // 安装 UI 同步上下文：TrayAppContext 构造（含 UiInvoker）依赖它把后台回调投递回 UI 线程。
+        // 不显式设置的话，Application.Run 之前 SynchronizationContext.Current 是 null。
+        WindowsFormsSynchronizationContext.AutoInstall = true;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         Application.Run(new TrayAppContext());
 
         GC.KeepAlive(_mutex);

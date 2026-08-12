@@ -9,13 +9,26 @@ namespace MemoryCleaner.UI;
 /// </summary>
 internal sealed class UiInvoker
 {
-    private readonly TaskScheduler _uiScheduler;
+    private readonly TaskScheduler? _uiScheduler;
 
     public UiInvoker()
-        => _uiScheduler = TaskScheduler.FromCurrentSynchronizationContext();
+    {
+        // 正常情况下构造于 UI 线程（TrayAppContext 构造时）。防御：若没有同步上下文
+        // （如程序集被非 UI 线程误用），退化为直接执行，绝不抛异常。
+        _uiScheduler = SynchronizationContext.Current != null
+            ? TaskScheduler.FromCurrentSynchronizationContext()
+            : null;
+    }
 
     /// <summary>异步投递到 UI 线程执行（不等待结果）。</summary>
     public void Post(Action action)
-        => Task.Factory.StartNew(
+    {
+        if (_uiScheduler == null)
+        {
+            action();
+            return;
+        }
+        Task.Factory.StartNew(
             action, CancellationToken.None, TaskCreationOptions.None, _uiScheduler);
+    }
 }
