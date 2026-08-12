@@ -60,7 +60,15 @@ def make_icon(size: int) -> Image.Image:
                          radius=bar_r, fill=(255, 255, 255, 245))
     img.alpha_composite(bar)
 
-    # ---- 芯片块（内存条上 3 个深色小矩形） ----
+    # ---- 内存条左侧高光条（增强立体感） ----
+    highlight = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(highlight)
+    hd.rounded_rectangle([bar_x + scale(10), bar_y + scale(10),
+                          bar_x + scale(26), bar_y + bar_h - scale(10)],
+                         radius=scale(6), fill=(255, 255, 255, 90))
+    img.alpha_composite(highlight)
+
+    # ---- 芯片块（内存条上 3 个深色小矩形，带高光上沿） ----
     chip_w = scale(86)
     chip_h = scale(34)
     chip_x = bar_x + (bar_w - chip_w) // 2
@@ -70,6 +78,10 @@ def make_icon(size: int) -> Image.Image:
         cd = ImageDraw.Draw(chip)
         cd.rounded_rectangle([chip_x, cy, chip_x + chip_w, cy + chip_h],
                              radius=scale(6), fill=(30, 35, 60, 235))
+        # 芯片上沿高光
+        cd.rounded_rectangle([chip_x + scale(4), cy + scale(3),
+                              chip_x + chip_w - scale(4), cy + scale(9)],
+                             radius=scale(2), fill=(255, 255, 255, 40))
         img.alpha_composite(chip)
 
     # ---- 金色触点（底部 6 个金条；小尺寸画不下则跳过细节） ----

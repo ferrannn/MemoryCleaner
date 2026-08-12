@@ -93,19 +93,26 @@ internal sealed class SettingsForm : Form
                 brandBar.ClientRectangle, UiTheme.BrandTop, UiTheme.BrandBottom, 60f);
             e.Graphics.FillRectangle(brush, brandBar.ClientRectangle);
         };
-        var brandIcon = new PictureBox
+        // 图标：必须用 DrawIcon（保留 alpha），ToBitmap 会把圆角外的透明区域画成白边
+        var brandIcon = new Panel
         {
-            Image = AppIcon.Value?.ToBitmap(),
-            SizeMode = PictureBoxSizeMode.Zoom,
             Size = new Size(40, 40),
             Location = new Point(16, (BrandBarHeight - 40) / 2),
+            BackColor = Color.Transparent,
         };
+        brandIcon.Paint += (_, e) =>
+        {
+            if (AppIcon.Value != null)
+                e.Graphics.DrawIcon(AppIcon.Value, new Rectangle(0, 0, 40, 40));
+        };
+        // 文字：背景必须透明，否则 Label 的白色底色会盖住渐变
         var brandTitle = new Label
         {
             Text = "MemoryCleaner",
             AutoSize = true,
             Font = UiTheme.FontBrandTitle,
             ForeColor = UiTheme.TextOnBrand,
+            BackColor = Color.Transparent,
             Location = new Point(68, 14),
         };
         var brandSub = new Label
@@ -113,7 +120,8 @@ internal sealed class SettingsForm : Form
             Text = "轻量级内存清理工具 · 设置",
             AutoSize = true,
             Font = UiTheme.FontBrandSub,
-            ForeColor = Color.FromArgb(210, 215, 235),
+            ForeColor = Color.FromArgb(215, 222, 240),
+            BackColor = Color.Transparent,
             Location = new Point(69, 40),
         };
         brandBar.Controls.Add(brandIcon);
