@@ -12,18 +12,22 @@ internal sealed class TrayAppContext : ApplicationContext
 {
     private readonly NotifyIcon _tray;
     private readonly CleanScheduler _scheduler;
+    private readonly UiInvoker _ui;
     private AppConfig _config;
 
-    private readonly ToolStripMenuItem _pauseItem;
-    private readonly ToolStripMenuItem _cacheItem;
+    private ToolStripMenuItem _pauseItem;   // 在 BuildMenu 中创建
+    private ToolStripMenuItem _cacheItem;   // 在 BuildMenu 中创建
     private bool _paused;
 
     private readonly CleanHistory _history;
-    private readonly MemorySparkline _sparkline;
+    private MemorySparkline _sparkline;   // 在 BuildMenu 中创建
     private readonly HotkeyWindow _hotkey;
 
     public TrayAppContext()
     {
+        // 必须在 UI 线程创建：之后所有后台回调都经它投递回 UI 线程
+        _ui = new UiInvoker();
+
         _config = ConfigStore.Load();
         _history = CleanHistory.Load();
         _scheduler = new CleanScheduler(_config);
@@ -31,69 +35,10 @@ internal sealed class TrayAppContext : ApplicationContext
         _scheduler.MemoryUpdated += OnMemoryUpdated;
 
         _hotkey = new HotkeyWindow();
-        _hotkey.Pressed += () => _scheduler.CleanNow();
+        _hotkey.Pressed += OnHotkeyPressed;
         ApplyHotkey(notifyOnFailure: false);
 
-        var menu = new ContextMenuStrip();
-
-        // 顶部：内存占用迷你曲线（自绘控件宿主）
-        _sparkline = new MemorySparkline();
-        var sparkHost = new ToolStripControlHost(_sparkline)
-        {
-            AutoSize = false,
-            Size = new Size(240, 48),
-            Margin = new Padding(4, 4, 4, 2),
-        };
-        menu.Items.Add(sparkHost);
-        menu.Items.Add(new ToolStripSeparator());
-
-        menu.Items.Add("立即清理", null, (_, _) => _scheduler.CleanNow());
-        menu.Items.Add(new ToolStripSeparator());
-
-        _cacheItem = new ToolStripMenuItem("清理系统缓存（需管理员）")
-        {
-            Checked = _config.CleanSystemCache,
-            CheckOnClick = true,
-            Enabled = MemoryInfoProvider.IsElevated(),
-        };
-        if (!MemoryInfoProvider.IsElevated())
-            _cacheItem.ToolTipText = "请以管理员身份运行以启用";
-        _cacheItem.CheckedChanged += (_, _) =>
-        {
-            _config.CleanSystemCache = _cacheItem.Checked && MemoryInfoProvider.IsElevated();
-            _cacheItem.Checked = _config.CleanSystemCache;
-            SaveAndApply();
-        };
-        menu.Items.Add(_cacheItem);
-
-        _pauseItem = new ToolStripMenuItem("暂停自动清理") { CheckOnClick = true };
-        _pauseItem.CheckedChanged += (_, _) =>
-        {
-            _paused = _pauseItem.Checked;
-            _scheduler.Paused = _paused;
-            UpdatePausedText();
-        };
-        menu.Items.Add(_pauseItem);
-
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("高占用进程…", null, (_, _) => { using var f = new ProcessListForm(_config); f.ShowDialog(); });
-        menu.Items.Add("清理历史…", null, (_, _) => { using var f = new HistoryForm(_history); f.ShowDialog(); });
-        menu.Items.Add("设置…", null, (_, _) => OpenSettings());
-        menu.Items.Add("检查更新…", null, async (_, _) => await CheckForUpdateAsync(manual: true));
-        menu.Items.Add("开机自启", null, (s, _) =>
-        {
-            var item = (ToolStripMenuItem)s!;
-            _config.RunAtStartup = item.Checked;
-            StartupManager.Set(item.Checked);
-            SaveAndApply();
-        }) ;
-        var startupItem = (ToolStripMenuItem)menu.Items[menu.Items.Count - 1];
-        startupItem.CheckOnClick = true;
-        startupItem.Checked = StartupManager.IsEnabled();
-
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("关于", null, (_, _) => { using var f = new AboutForm(); f.ShowDialog(); });
-        menu.Items.Add("退出", null, (_, _) => ExitThread());
+        var menu = BuildMenu();
 
         _tray = new NotifyIcon
         {
@@ -112,18 +57,103 @@ internal sealed class TrayAppContext : ApplicationContext
             _ = CheckForUpdateAsync(manual: false);
     }
 
-    private string BuildTooltip()
+    // ===================== 菜单构建（与生命周期/事件处理分离） =====================
+
+    private ContextMenuStrip BuildMenu()
     {
-        var snap = MemoryInfoProvider.GetSnapshot();
-        return $"MemoryCleaner\n内存占用 {snap.LoadPercent}%";
+        var menu = new ContextMenuStrip();
+
+        // 顶部：内存占用迷你曲线（自绘控件宿主）
+        AddSparkline(menu);
+
+        menu.Items.Add("立即清理", null, (_, _) => _scheduler.CleanNow());
+        menu.Items.Add(new ToolStripSeparator());
+
+        _cacheItem = new ToolStripMenuItem("清理系统缓存（需管理员）")
+        {
+            Checked = _config.CleanSystemCache,
+            CheckOnClick = true,
+            Enabled = MemoryInfoProvider.IsElevated(),
+        };
+        if (!MemoryInfoProvider.IsElevated())
+            _cacheItem.ToolTipText = "请以管理员身份运行以启用";
+        _cacheItem.CheckedChanged += OnCacheItemToggled;
+        menu.Items.Add(_cacheItem);
+
+        _pauseItem = new ToolStripMenuItem("暂停自动清理") { CheckOnClick = true };
+        _pauseItem.CheckedChanged += OnPauseToggled;
+        menu.Items.Add(_pauseItem);
+
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("高占用进程…", null, (_, _) => OpenForm(() => new ProcessListForm(_config)));
+        menu.Items.Add("清理历史…", null, (_, _) => OpenForm(() => new HistoryForm(_history)));
+        menu.Items.Add("设置…", null, (_, _) => OpenSettings());
+        menu.Items.Add("检查更新…", null, async (_, _) => await CheckForUpdateAsync(manual: true));
+
+        var startupItem = new ToolStripMenuItem("开机自启") { CheckOnClick = true };
+        startupItem.CheckedChanged += OnStartupToggled;
+        startupItem.Checked = StartupManager.IsEnabled();
+        menu.Items.Add(startupItem);
+
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("关于", null, (_, _) => OpenForm(() => new AboutForm()));
+        menu.Items.Add("退出", null, (_, _) => ExitThread());
+
+        return menu;
     }
 
-    private void UpdatePausedText()
-        => _tray.Text = _paused ? "MemoryCleaner（已暂停）" : BuildTooltip();
+    private void AddSparkline(ContextMenuStrip menu)
+    {
+        _sparkline = new MemorySparkline();
+        menu.Items.Add(new ToolStripControlHost(_sparkline)
+        {
+            AutoSize = false,
+            Size = new Size(240, 48),
+            Margin = new Padding(4, 4, 4, 2),
+        });
+        menu.Items.Add(new ToolStripSeparator());
+    }
+
+    /// <summary>弹窗辅助：统一 using + ShowDialog。</summary>
+    private static void OpenForm(Func<Form?> factory)
+    {
+        using var f = factory();
+        if (f != null) f.ShowDialog();
+    }
+
+    // ===================== 事件处理（命名方法，全部经 UiInvoker 回 UI 线程） =====================
+
+    private void OnHotkeyPressed() => _scheduler.CleanNow();
+
+    private void OnCacheItemToggled(object? sender, EventArgs e)
+    {
+        _config.CleanSystemCache = _cacheItem.Checked && MemoryInfoProvider.IsElevated();
+        _cacheItem.Checked = _config.CleanSystemCache;
+        SaveAndApply();
+    }
+
+    private void OnPauseToggled(object? sender, EventArgs e)
+    {
+        _paused = _pauseItem.Checked;
+        _scheduler.Paused = _paused;
+        UpdatePausedText();
+    }
+
+    private void OnStartupToggled(object? sender, EventArgs e)
+    {
+        var item = (ToolStripMenuItem)sender!;
+        _config.RunAtStartup = item.Checked;
+        StartupManager.Set(item.Checked);
+        SaveAndApply();
+    }
+
+    /// <summary>调度器 MemoryUpdated 事件在后台线程触发，投递回 UI 线程刷新托盘。</summary>
+    private void OnMemoryUpdated(MemorySnapshot snap)
+        => _ui.Post(() => UpdateTrayMemory(snap));
 
     private uint _lastShownPercent = uint.MaxValue;
 
-    private void OnMemoryUpdated(MemorySnapshot snap)
+    private void UpdateTrayMemory(MemorySnapshot snap)
     {
         _sparkline.AddSample(snap.LoadPercent);
 
@@ -138,7 +168,11 @@ internal sealed class TrayAppContext : ApplicationContext
         if (!_paused) _tray.Text = $"MemoryCleaner  内存 {snap.LoadPercent}%";
     }
 
+    /// <summary>调度器 Cleaned 事件在后台线程触发，投递回 UI 线程记历史 + 弹气泡。</summary>
     private void OnCleaned(CleanSummary s)
+        => _ui.Post(() => HandleCleaned(s));
+
+    private void HandleCleaned(CleanSummary s)
     {
         _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.WorkingSetTouched));
 
@@ -186,6 +220,15 @@ internal sealed class TrayAppContext : ApplicationContext
                 $"热键 {combo} 注册失败，通常是已被其他程序占用。\n\n已关闭全局热键，请换一个组合键再试。",
                 "热键注册失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
+
+    private string BuildTooltip()
+    {
+        var snap = MemoryInfoProvider.GetSnapshot();
+        return $"MemoryCleaner\n内存占用 {snap.LoadPercent}%";
+    }
+
+    private void UpdatePausedText()
+        => _tray.Text = _paused ? "MemoryCleaner（已暂停）" : BuildTooltip();
 
     // ===================== 自动更新 =====================
 
