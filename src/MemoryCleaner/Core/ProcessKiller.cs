@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MemoryCleaner.Config;
 using static MemoryCleaner.Native.NativeMethods;
 
 namespace MemoryCleaner.Core;
@@ -7,8 +8,14 @@ namespace MemoryCleaner.Core;
 /// 结束内存占用过高的进程。
 /// 默认【仅提示不结束】，需用户显式开启；白名单与系统关键进程绝不结束。
 /// </summary>
-internal static class ProcessKiller
+internal sealed class ProcessKiller : ICleaner
 {
+    public string Name => "结束高占用进程";
+
+    public bool IsEnabled(AppConfig cfg) => cfg.KillHighUsageProcesses;
+
+    public bool IsSupported => true;
+
     private static readonly HashSet<string> NeverKill = new(StringComparer.OrdinalIgnoreCase)
     {
         "System", "Idle", "Registry", "Memory Compression", "Secure System",
@@ -75,13 +82,16 @@ internal static class ProcessKiller
     }
 
     /// <summary>
-    /// 找出工作集超过 <paramref name="thresholdBytes"/> 且不在白名单的进程。
+    /// 找出工作集超过阈值且不在白名单的进程。
     /// </summary>
-    /// <param name="kill">为 true 才真正结束，否则仅统计（提示模式）。</param>
-    public static CleanResult Run(long thresholdBytes, ISet<string> whitelist, bool kill)
+    /// <param name="ctx">ctx.KillProcesses 为 true 才真正结束，否则仅统计（提示模式）。</param>
+    public CleanResult Clean(CleanContext ctx)
     {
         var notes = new List<string>();
         int affected = 0;
+        long thresholdBytes = ctx.KillThresholdBytes;
+        var whitelist = ctx.Whitelist;
+        bool kill = ctx.KillProcesses;
 
         foreach (var proc in Process.GetProcesses())
         {

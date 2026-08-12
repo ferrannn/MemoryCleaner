@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MemoryCleaner.Config;
 using static MemoryCleaner.Native.NativeMethods;
 
 namespace MemoryCleaner.Core;
@@ -8,9 +9,13 @@ namespace MemoryCleaner.Core;
 /// 需要管理员权限 + 提权（SeIncreaseQuotaWorkingSet / SeProfileSingleProcess / SeLockMemory）。
 /// 效果类似 RAMMap 的 "Empty Standby List"。
 /// </summary>
-internal static class SystemCacheCleaner
+internal sealed class SystemCacheCleaner : ICleaner
 {
-    public static bool IsSupported => Core.MemoryInfoProvider.IsElevated();
+    public string Name => "清空系统缓存";
+
+    public bool IsEnabled(AppConfig cfg) => cfg.CleanSystemCache;
+
+    public bool IsSupported => MemoryInfoProvider.IsElevated();
 
     /// <summary>
     /// 启用所需特权。失败会返回缺少的特权名。
@@ -64,12 +69,11 @@ internal static class SystemCacheCleaner
         return missing.Count == 0;
     }
 
-    /// <param name="gentle">
-    /// 温和模式：只清空低优先级待机列表，不动 Modified 列表和完整 Standby 列表。
+    /// <param name="ctx">温和模式（ctx.SystemCacheGentle）：只清空低优先级待机列表，不动 Modified 列表和完整 Standby 列表。
     /// 完整清空会把前台程序（尤其是游戏）正在依赖的缓存页一并丢弃，使其只能从
     /// 磁盘重读，产生硬缺页与明显卡顿；温和模式释放量较小但几乎无感。
     /// </param>
-    public static CleanResult Clean(bool gentle = false)
+    public CleanResult Clean(CleanContext ctx)
     {
         var notes = new List<string>();
         if (!IsSupported)
@@ -78,7 +82,7 @@ internal static class SystemCacheCleaner
         if (!TryEnablePrivileges(out var missing))
             notes.Add($"部分特权获取失败: {string.Join(",", missing)}");
 
-        long beforeAvail = (long)Core.MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
+        long beforeAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
 
         int ok = 0;
         void Run(MEMORY_LIST_COMMAND cmd, string label)
@@ -97,7 +101,7 @@ internal static class SystemCacheCleaner
             }
         }
 
-        if (gentle)
+        if (ctx.SystemCacheGentle)
         {
             Run(MEMORY_LIST_COMMAND.MemoryPurgeLowPriorityStandbyList, "清空低优先级Standby");
         }
@@ -134,7 +138,7 @@ internal static class SystemCacheCleaner
             }
         }
 
-        long afterAvail = (long)Core.MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
+        long afterAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
         long freed = Math.Max(0, afterAvail - beforeAvail);
 
         return new CleanResult(ok, freed, notes);

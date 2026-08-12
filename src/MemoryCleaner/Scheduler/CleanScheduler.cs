@@ -25,6 +25,15 @@ public sealed class CleanScheduler : IDisposable
         new CronTimeTrigger(),
     };
 
+    // 已注册的清理器：新增清理方式 = 新建 ICleaner 实现 + AppConfig 加开关，
+    // 在此列表加一项即可，RunClean 无需改动。
+    private readonly IReadOnlyList<ICleaner> _cleaners = new ICleaner[]
+    {
+        new WorkingSetCleaner(),
+        new SystemCacheCleaner(),
+        new ProcessKiller(),
+    };
+
     private readonly MemorySnapshotProvider _snapshot = new(MemoryInfoProvider.GetSnapshot);
     private readonly System.Threading.Timer _timer;
     private readonly object _cleanLock = new();
@@ -121,25 +130,29 @@ public sealed class CleanScheduler : IDisposable
 
             var cfg = Config;
             // 白名单在此同样生效：清空工作集会让进程重新缺页读回，对游戏等实时程序可感知
-            var whitelist = cfg.WhitelistSet;
+            var ctx = new CleanContext(
+                Whitelist: cfg.WhitelistSet,
+                SystemCacheGentle: cfg.SystemCacheGentle,
+                KillThresholdBytes: cfg.KillThresholdMB * 1024L * 1024L,
+                KillProcesses: true);
 
-            if (cfg.CleanWorkingSet)
+            // 统一遍历清理器：开关判断由各清理器的 IsEnabled 负责
+            foreach (var cleaner in _cleaners)
             {
-                var r = WorkingSetCleaner.Clean(whitelist);
-                touched += r.ProcessesTouched;
-                notes.AddRange(r.Notes);
-            }
-
-            if (cfg.CleanSystemCache && SystemCacheCleaner.IsSupported)
-            {
-                var r = SystemCacheCleaner.Clean(cfg.SystemCacheGentle);
-                notes.AddRange(r.Notes);
-            }
-
-            if (cfg.KillHighUsageProcesses)
-            {
-                var r = ProcessKiller.Run(cfg.KillThresholdMB * 1024L * 1024L, whitelist, kill: true);
-                notes.AddRange(r.Notes);
+                if (!cleaner.IsEnabled(cfg) || !cleaner.IsSupported) continue;
+                try
+                {
+                    var r = cleaner.Clean(ctx);
+                    touched += r.ProcessesTouched;
+                    notes.AddRange(r.Notes);
+                }
+                catch (Exception ex)
+                {
+                    // 单个清理器失败不影响其他清理器
+                    CrashLog.Write(ex, $"Cleaner:{cleaner.Name}");
+                    RunLog.Write($"清理器 {cleaner.Name} 执行异常: {ex.Message}");
+                    notes.Add($"{cleaner.Name} 失败: {ex.Message}");
+                }
             }
 
             long afterAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
