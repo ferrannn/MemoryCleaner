@@ -13,6 +13,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly CleanScheduler _scheduler;
     private readonly UiInvoker _ui;
+    private readonly int _dpi;   // 显示器 DPI（托盘图标按此缩放，高 DPI 屏保持清晰）
     private AppConfig _config;
 
     private ToolStripMenuItem _pauseItem;   // 在 BuildMenu 中创建
@@ -28,6 +29,9 @@ internal sealed class TrayAppContext : ApplicationContext
         // 必须在 UI 线程创建：之后所有后台回调都经它投递回 UI 线程
         _ui = new UiInvoker();
 
+        // 取主显示器 DPI：托盘图标逻辑 16x16，按 DPI 放大画布后渲染才清晰
+        _dpi = GetPrimaryDpi();
+
         _config = ConfigStore.Load();
         _history = CleanHistory.Load();
         _scheduler = new CleanScheduler(_config);
@@ -42,7 +46,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
         _tray = new NotifyIcon
         {
-            Icon = IconGenerator.CreatePercentIcon(0),
+            Icon = IconGenerator.CreatePercentIcon(0, _dpi),
             Text = "MemoryCleaner",
             ContextMenuStrip = menu,
             Visible = true,
@@ -161,7 +165,7 @@ internal sealed class TrayAppContext : ApplicationContext
         if (snap.LoadPercent != _lastShownPercent)
         {
             var old = _tray.Icon;
-            _tray.Icon = IconGenerator.CreatePercentIcon(snap.LoadPercent);
+            _tray.Icon = IconGenerator.CreatePercentIcon(snap.LoadPercent, _dpi);
             old?.Dispose();
             _lastShownPercent = snap.LoadPercent;
         }
@@ -221,10 +225,26 @@ internal sealed class TrayAppContext : ApplicationContext
                 "热键注册失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
-    private string BuildTooltip()
+    private static string BuildTooltip()
     {
         var snap = MemoryInfoProvider.GetSnapshot();
         return $"MemoryCleaner\n内存占用 {snap.LoadPercent}%";
+    }
+
+    /// <summary>
+    /// 获取系统 DPI（Win10 1607+）。托盘图标按此缩放画布，保证高 DPI 屏清晰。
+    /// 失败回退 96（100%）。
+    /// </summary>
+    private static int GetPrimaryDpi()
+    {
+        try
+        {
+            return MemoryCleaner.Native.NativeMethods.GetDpiForSystem();
+        }
+        catch
+        {
+            return 96;
+        }
     }
 
     private void UpdatePausedText()

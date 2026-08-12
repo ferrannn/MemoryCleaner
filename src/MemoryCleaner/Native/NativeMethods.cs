@@ -179,4 +179,8 @@ internal static class NativeMethods
     // ---------- 是否管理员 ----------
     [DllImport("shell32.dll")]
     internal static extern bool IsUserAnAdmin();
+
+    // ---------- DPI（Win10 1607+，托盘图标缩放用） ----------
+    [DllImport("user32.dll")]
+    internal static extern int GetDpiForSystem();
 }
