@@ -1,3 +1,4 @@
+using MemoryCleaner.Core;
 using MemoryCleaner.UI;
 
 namespace MemoryCleaner;
@@ -26,10 +27,28 @@ internal static class Program
             e.SetObserved(); // fire-and-forget 任务异常记录后标记已观察，防止进程终止
         };
 
-        // 单实例
-        _mutex = new Mutex(true, @"Global\MemoryCleaner_SingleInstance", out bool createdNew);
-        if (!createdNew)
-            return;
+        // 单实例（Global\ 前缀在多会话/RDP 下可能抛异常，必须 try/catch）
+        try
+        {
+            _mutex = new Mutex(true, @"Global\MemoryCleaner_SingleInstance", out bool createdNew);
+            if (!createdNew)
+            {
+                MessageBox.Show("MemoryCleaner 已在运行，请查看系统托盘。", "MemoryCleaner",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // 上一个实例异常退出后 Mutex 被遗弃，当前实例可以接管
+            _mutex = new Mutex(true, @"Global\MemoryCleaner_SingleInstance", out _);
+        }
+        catch (Exception ex)
+        {
+            // Mutex 创建失败（如权限问题）→ 记录日志但继续运行，不阻塞程序
+            CrashLog.Write(ex, "MutexInit");
+            RunLog.Write($"单实例 Mutex 创建失败: {ex.Message}，继续运行");
+        }
 
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);

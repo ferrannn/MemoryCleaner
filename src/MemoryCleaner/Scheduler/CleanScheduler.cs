@@ -80,9 +80,11 @@ public sealed class CleanScheduler : IDisposable
             if (fired != null)
                 RunClean(fired.Name);
         }
-        catch
+        catch (Exception ex)
         {
             // 后台 Timer 回调绝不允许抛出（否则进程直接终止）
+            CrashLog.Write(ex, "SchedulerTick");
+            RunLog.Write($"调度 Tick 异常: {ex.Message}");
         }
     }
 
@@ -146,9 +148,11 @@ public sealed class CleanScheduler : IDisposable
 
             SafeInvoke(() => Cleaned?.Invoke(new CleanSummary(triggerName, touched, freed, notes)));
         }
-        catch
+        catch (Exception ex)
         {
             // 清理过程异常不致命，下一次 Tick 继续
+            CrashLog.Write(ex, "SchedulerRunClean");
+            RunLog.Write($"清理执行异常 ({triggerName}): {ex.Message}");
         }
         finally
         {
