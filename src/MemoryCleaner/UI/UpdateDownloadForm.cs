@@ -10,7 +10,7 @@ namespace MemoryCleaner.UI;
 /// </summary>
 internal sealed class UpdateDownloadForm : Form
 {
-    private static readonly Color Accent = Color.FromArgb(46, 117, 222);
+    private static readonly Color Accent = UiTheme.Accent;
 
     private readonly UpdateChecker.ReleaseAsset _asset;
     private readonly string? _expectedSha256;    // null = 完整性不可用，禁用下载

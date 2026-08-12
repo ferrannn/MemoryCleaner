@@ -9,7 +9,7 @@ namespace MemoryCleaner.UI;
 /// </summary>
 internal sealed class ProcessListForm : Form
 {
-    private static readonly Color Accent = Color.FromArgb(50, 120, 200);
+    private static readonly Color Accent = UiTheme.Accent;
 
     private readonly AppConfig _config;
     private readonly DataGridView _grid;

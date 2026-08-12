@@ -65,8 +65,8 @@ internal sealed class AboutForm : Form
             Height = 34,
             Margin = new Padding(0),
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(235, 242, 250),
-            ForeColor = Color.FromArgb(50, 120, 200),
+            BackColor = UiTheme.BtnSoftBg,
+            ForeColor = UiTheme.Accent,
         };
         btnOpen.FlatAppearance.BorderSize = 0;
         btnOpen.Click += (_, _) => OpenDataDir();

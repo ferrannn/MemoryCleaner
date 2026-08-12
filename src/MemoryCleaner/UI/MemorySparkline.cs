@@ -70,7 +70,7 @@ internal sealed class MemorySparkline : Control
         uint last = pts[^1];
         var lineColor = last >= 90 ? Color.FromArgb(220, 60, 60)
                       : last >= 75 ? Color.FromArgb(230, 150, 40)
-                      : Color.FromArgb(50, 120, 200);
+                      : UiTheme.Accent;
         using (var pen = new Pen(lineColor, 1.6f))
             g.DrawLines(pen, line);
 

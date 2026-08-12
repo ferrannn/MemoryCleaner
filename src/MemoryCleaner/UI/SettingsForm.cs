@@ -9,18 +9,21 @@ namespace MemoryCleaner.UI;
 /// </summary>
 internal sealed class SettingsForm : Form
 {
-    private static readonly Color Accent = Color.FromArgb(46, 117, 222);
-    private static readonly Color BgPage = Color.FromArgb(243, 245, 249);
-    private static readonly Color BgCard = Color.White;
-    private static readonly Color TxtMain = Color.FromArgb(32, 36, 42);
-    private static readonly Color TxtSub = Color.FromArgb(120, 128, 138);
-    private static readonly Font FTitle = new("Microsoft YaHei UI", 9f);
-    private static readonly Font FSub = new("Microsoft YaHei UI", 8f);
-    private static readonly Font FCardHead = new("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+    private static readonly Color Accent = UiTheme.Accent;
+    private static readonly Color BgPage = UiTheme.PageBg;
+    private static readonly Color BgCard = UiTheme.CardBg;
+    private static readonly Color TxtMain = UiTheme.TextMain;
+    private static readonly Color TxtSub = UiTheme.TextSub;
+    private static readonly Font FTitle = UiTheme.FontBody;
+    private static readonly Font FSub = UiTheme.FontSub;
+    private static readonly Font FCardHead = UiTheme.FontCardHead;
 
     private const int FormWidth = UiMetrics.WindowWidth;
     private const int ScrollPaddingV = 14; // 滚动区上下内边距（左右为 0，见下）
     private const int CardPadding = 18;    // 卡片左右内边距
+
+    /// <summary>品牌条高度（顶部渐变头部）。</summary>
+    private const int BrandBarHeight = 68;
 
     /// <summary>
     /// 卡片统一宽度 = 滚动区整个可用宽度，左右不留页面底色。
@@ -76,6 +79,47 @@ internal sealed class SettingsForm : Form
         ClientSize = new Size(FormWidth, 720);
         BackColor = BgPage;
         Font = FTitle;
+
+        // ===== 顶部品牌条（渐变头部：图标 + 名称 + 副标题） =====
+        var brandBar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = BrandBarHeight,
+            Padding = new Padding(16, 0, 16, 0),
+        };
+        brandBar.Paint += (_, e) =>
+        {
+            using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                brandBar.ClientRectangle, UiTheme.BrandTop, UiTheme.BrandBottom, 60f);
+            e.Graphics.FillRectangle(brush, brandBar.ClientRectangle);
+        };
+        var brandIcon = new PictureBox
+        {
+            Image = AppIcon.Value?.ToBitmap(),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Size = new Size(40, 40),
+            Location = new Point(16, (BrandBarHeight - 40) / 2),
+        };
+        var brandTitle = new Label
+        {
+            Text = "MemoryCleaner",
+            AutoSize = true,
+            Font = UiTheme.FontBrandTitle,
+            ForeColor = UiTheme.TextOnBrand,
+            Location = new Point(68, 14),
+        };
+        var brandSub = new Label
+        {
+            Text = "轻量级内存清理工具 · 设置",
+            AutoSize = true,
+            Font = UiTheme.FontBrandSub,
+            ForeColor = Color.FromArgb(210, 215, 235),
+            Location = new Point(69, 40),
+        };
+        brandBar.Controls.Add(brandIcon);
+        brandBar.Controls.Add(brandTitle);
+        brandBar.Controls.Add(brandSub);
+        Controls.Add(brandBar);
 
         // ===== 底部固定按钮栏 =====
         var bottomBar = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = BgCard };
