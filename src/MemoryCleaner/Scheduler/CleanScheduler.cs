@@ -27,17 +27,14 @@ public sealed class CleanScheduler : IDisposable
 
     // 已注册的清理器：新增清理方式 = 新建 ICleaner 实现 + AppConfig 加开关，
     // 在此列表加一项即可，RunClean 无需改动。
-    private readonly IReadOnlyList<ICleaner> _cleaners = new ICleaner[]
-    {
-        new WorkingSetCleaner(),
-        new SystemCacheCleaner(),
-        new ProcessKiller(),
-    };
+    private readonly IReadOnlyList<ICleaner> _cleaners;
 
-    private readonly MemorySnapshotProvider _snapshot = new(MemoryInfoProvider.GetSnapshot);
-    private readonly System.Threading.Timer _timer;
+    private readonly MemorySnapshotProvider _snapshot;
+    private readonly TimeProvider _timeProvider;
+    private readonly Func<bool> _isFullscreen;
+    private readonly ITimer _timer;
     private readonly object _cleanLock = new();
-    private DateTime _lastClean = DateTime.MinValue;
+    private DateTimeOffset _lastClean = DateTimeOffset.MinValue;
     private bool _isCleaning;
     private bool _disposed;
 
@@ -51,10 +48,24 @@ public sealed class CleanScheduler : IDisposable
     /// <summary>每次 Tick 后回调当前内存占用，用于刷新托盘图标（后台线程）。</summary>
     public event Action<MemorySnapshot>? MemoryUpdated;
 
-    public CleanScheduler(AppConfig config)
+    public CleanScheduler(
+        AppConfig config,
+        TimeProvider? timeProvider = null,
+        Func<bool>? isFullscreen = null,
+        IEnumerable<ICleaner>? cleaners = null,
+        MemorySnapshotProvider? snapshot = null)
     {
         Config = config;
-        _timer = new System.Threading.Timer(Tick, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _isFullscreen = isFullscreen ?? ForegroundState.IsFullscreenAppRunning;
+        _cleaners = cleaners?.ToArray() ?? new ICleaner[]
+        {
+            new WorkingSetCleaner(),
+            new SystemCacheCleaner(),
+            new ProcessKiller(),
+        };
+        _snapshot = snapshot ?? new MemorySnapshotProvider(MemoryInfoProvider.GetSnapshot);
+        _timer = _timeProvider.CreateTimer(Tick, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
     }
 
     public void UpdateConfig(AppConfig config)
@@ -78,13 +89,13 @@ public sealed class CleanScheduler : IDisposable
             lock (_cleanLock)
             {
                 if (_disposed || _isCleaning) return;
-                if ((DateTime.Now - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
+                var now = _timeProvider.GetLocalNow();
+                if ((now - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
                 if (Paused) return;
                 // 全屏程序运行时让路（仅自动触发；CleanNow 不受此限制）
-                if (Config.SkipWhenFullscreen && ForegroundState.IsFullscreenAppRunning()) return;
+                if (Config.SkipWhenFullscreen && _isFullscreen()) return;
 
-                var now = DateTime.Now;
-                fired = _triggers.FirstOrDefault(t => t.ShouldFire(now, Config, _snapshot));
+                fired = _triggers.FirstOrDefault(t => t.ShouldFire(now.LocalDateTime, Config, _snapshot));
             }
             if (fired != null)
                 RunClean(fired.Name);
@@ -118,10 +129,9 @@ public sealed class CleanScheduler : IDisposable
         lock (_cleanLock)
         {
             if (_isCleaning) return;
-            if ((DateTime.Now - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
+            if ((_timeProvider.GetLocalNow() - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
             _isCleaning = true;
         }
-
         try
         {
             long beforeAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
@@ -157,7 +167,7 @@ public sealed class CleanScheduler : IDisposable
 
             long afterAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
             long freed = Math.Max(0, afterAvail - beforeAvail);
-            _lastClean = DateTime.Now;
+            _lastClean = _timeProvider.GetLocalNow();
 
             SafeInvoke(() => Cleaned?.Invoke(new CleanSummary(triggerName, touched, freed, notes)));
         }
@@ -180,12 +190,10 @@ public sealed class CleanScheduler : IDisposable
     {
         lock (_cleanLock) _disposed = true;
 
-        // 停止计时器并等待当前回调返回
-        using var done = new ManualResetEvent(false);
-        _timer.Dispose(done);
-        done.WaitOne(TimeSpan.FromSeconds(3));
+        // 停止计时器（ITimer 无带句柄的重载，直接用 Dispose 等待回调返回）
+        _timer.Dispose();
 
-        // 再短暂等待进行中的清理收尾
+        // 短暂等待进行中的清理收尾
         for (int i = 0; i < 30; i++)
         {
             lock (_cleanLock)

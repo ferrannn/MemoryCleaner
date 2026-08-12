@@ -15,7 +15,7 @@ internal interface ICleanTrigger
 }
 
 /// <summary>提供内存快照，便于触发器判断阈值（包装成可替换的委托以便测试）。</summary>
-internal sealed class MemorySnapshotProvider
+public sealed class MemorySnapshotProvider
 {
     private readonly Func<Core.MemorySnapshot> _provider;
     public MemorySnapshotProvider(Func<Core.MemorySnapshot> provider) => _provider = provider;
