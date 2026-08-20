@@ -48,8 +48,7 @@ internal sealed class WorkingSetCleaner : ICleaner
         foreach (var p in ProcessEnumerator.GetAll())
         {
             if (p.Pid <= 4) continue; // Idle / System
-            if (CriticalProcesses.Contains(p.Name)) continue;
-            if (whitelist != null && whitelist.Contains(p.Name)) continue;
+            if (ProcessFilter.IsSkipped(p.Name, CriticalProcesses, whitelist)) continue;
 
             try
             {

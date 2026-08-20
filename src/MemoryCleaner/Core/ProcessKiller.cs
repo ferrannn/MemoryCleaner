@@ -86,10 +86,10 @@ internal sealed class ProcessKiller : ICleaner
             {
                 if (p.Pid <= 4) continue;
                 if (p.Name.Length == 0) continue; // 读不到名字的进程一律跳过：无法判定白名单/保护，宁可不动
-                if (NeverKill.Contains(p.Name) || whitelist.Contains(p.Name)) continue;
+                if (ProcessFilter.IsSkipped(p.Name, NeverKill, whitelist)) continue;
 
                 long ws = p.WorkingSetBytes;
-                if (ws < thresholdBytes) continue;
+                if (!ProcessFilter.ExceedsThreshold(ws, thresholdBytes)) continue;
 
                 if (!kill)
                 {
@@ -102,7 +102,7 @@ internal sealed class ProcessKiller : ICleaner
                 // 杀之前用权威接口复核工作集：枚举快照可能已过期，避免误杀
                 ws = GetWorkingSetBytes(proc);
                 if (ws < 0) { skipped++; continue; } // 进程已退出等竞态，正常
-                if (ws < thresholdBytes) continue; // 已降下来则放它一马
+                if (!ProcessFilter.ExceedsThreshold(ws, thresholdBytes)) continue; // 已降下来则放它一马
 
                 try
                 {
