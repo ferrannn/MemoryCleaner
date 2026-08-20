@@ -56,6 +56,8 @@ internal static class Program
         // 不显式设置的话，Application.Run 之前 SynchronizationContext.Current 是 null。
         WindowsFormsSynchronizationContext.AutoInstall = true;
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+        // 上次自动更新若重启失败，先告知用户再进入托盘常驻
+        Core.UpdateFailureNotifier.NotifyIfPending();
         Application.Run(new TrayAppContext());
 
         GC.KeepAlive(_mutex);

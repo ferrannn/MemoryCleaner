@@ -288,7 +288,13 @@ internal static class UpdateChecker
                 resp.EnsureSuccessStatusCode();
                 long total = resp.Content.Headers.ContentLength ?? asset.Size;
                 await using var src = await resp.Content.ReadAsStreamAsync(ct);
-                await using var dst = File.Create(newPath);
+
+                // 防 .new 符号链接覆盖（安全审计遗留）：攻击者可在可写目录预置
+                // "MemoryCleaner.exe.new" 符号链接指向任意文件，FileMode.Create 会跟随
+                // 链接并截断目标。先删掉已存在 .new（删除的是链接本体，不跟随目标），
+                // 再用 CreateNew 独占创建——若删除后仍被再次预置，CreateNew 直接抛异常
+                // 拒绝继续，绝不覆盖目标文件。
+                await using var dst = OpenNewExclusive(newPath);
 
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
@@ -352,6 +358,9 @@ internal static class UpdateChecker
             psi.Environment["MC_CURRENT_EXE"] = currentExe;
             psi.Environment["MC_NEW_EXE"] = newPath;
             psi.Environment["MC_BACKUP_EXE"] = currentExe + ".bak";
+            // 重启失败标记文件：脚本写在这里，程序下次启动检测到就弹窗告知用户
+            // （用户对"更新假完成"不会无感知地蒙在鼓里）
+            psi.Environment["MC_FAIL_MARKER"] = currentExe + ".update-failed";
 
             using var proc = Process.Start(psi);
             if (proc == null)
@@ -367,6 +376,35 @@ internal static class UpdateChecker
         {
             try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
             return UpdateOutcome.Fail(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 独占方式新建 `.new` 下载文件：先删除已存在目标（若是符号链接，删的是链接本体，
+    /// 不会跟随到其指向的目标），再 FileMode.CreateNew 独占创建——删除与创建之间若被
+    /// 再次预置链接/文件，CreateNew 抛 IOException 拒绝继续，绝不覆盖任意文件。
+    /// 抽出为独立方法便于单元测试（不依赖真实下载）。
+    /// </summary>
+    internal static FileStream OpenNewExclusive(string path)
+    {
+        // 写到真实文件所需的最小缓冲；顺序写无需缓存放大
+        const int bufferSize = 81920;
+        const int retryCount = 3;
+
+        for (int attempt = 0; ; attempt++)
+        {
+            // 删除已存在目标（符号链接本体 / 上次失败残留）
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+            try
+            {
+                return new FileStream(path, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, bufferSize, FileOptions.SequentialScan);
+            }
+            catch (IOException) when (attempt < retryCount)
+            {
+                // 大概率是攻击者/并发预置了文件：重试删除+重建几次，仍失败则上抛
+                Thread.Sleep(100);
+            }
         }
     }
 
@@ -388,6 +426,7 @@ internal static class UpdateChecker
           + "    $msgText = ($_.Exception.Message -replace \"`r`n\", \" \") -replace \"`n\", \" \" -replace \"`r\", \" \"\n"
           + "    $msg = \"[\" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + \"] Self-replace failed: \" + $msgText + \" | exe=\" + $env:MC_CURRENT_EXE + \" | backup=\" + $env:MC_BACKUP_EXE + \" | new=\" + $env:MC_NEW_EXE\n"
           + "    $msg | Out-File -FilePath $failLog -Encoding utf8 -Append\n"
+          + "    Set-Content -LiteralPath $env:MC_FAIL_MARKER -Value $msgText -Encoding utf8\n"
           + "  } catch {}\n"
           + "}\n"));
 }
