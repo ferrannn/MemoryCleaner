@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace MemoryCleaner.Config;
@@ -7,6 +8,61 @@ namespace MemoryCleaner.Config;
 /// </summary>
 public sealed class AppConfig
 {
+    /// <summary>
+    /// 从 JSON 文本解析配置并钳制数值（供加载与「导入配置」共用）。
+    /// 任何解析失败返回 null（fail-closed）；成功后已执行 Sanitize，可放心使用。
+    /// 抽出为纯逻辑便于单元测试（合法/损坏/钳制边界）。
+    /// </summary>
+    public static AppConfig? TryParse(string json)
+    {
+        try
+        {
+            var cfg = JsonSerializer.Deserialize<AppConfig>(json, new JsonSerializerOptions());
+            if (cfg == null) return null;
+            cfg.Sanitize();
+            return cfg;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把另一个配置实例的全部可移植字段拷贝到本实例（引用保持不变）。
+    /// 供「导入配置」把导入值回填到当前对象——调用方（SettingsForm）持有 readonly 引用，
+    /// 外部也已持有同一引用，换引用会破坏两侧一致性。
+    /// RunAtStartup 除外：它由注册表驱动（chkStartup 独立），导入不覆盖。
+    /// 拷贝完成后再次 Sanitize 兜底：即便 other 未经钳制（如未来其他调用方），
+    /// 目标对象也绝不会被注入越界/失控值。
+    /// </summary>
+    public void CopyFrom(AppConfig other)
+    {
+        CleanWorkingSet = other.CleanWorkingSet;
+        CleanSystemCache = other.CleanSystemCache;
+        SystemCacheGentle = other.SystemCacheGentle;
+        KillHighUsageProcesses = other.KillHighUsageProcesses;
+        KillActuallyTerminates = other.KillActuallyTerminates;
+        ThresholdEnabled = other.ThresholdEnabled;
+        ThresholdPercent = other.ThresholdPercent;
+        IntervalEnabled = other.IntervalEnabled;
+        IntervalMinutes = other.IntervalMinutes;
+        ScheduleEnabled = other.ScheduleEnabled;
+        DailyTimes = other.DailyTimes;
+        WeeklyEnabled = other.WeeklyEnabled;
+        WeeklyDay = other.WeeklyDay;
+        KillThresholdMB = other.KillThresholdMB;
+        ProcessWhitelist = other.ProcessWhitelist; // setter 会重置 WhitelistSet 缓存
+        SkipWhenFullscreen = other.SkipWhenFullscreen;
+        HotkeyEnabled = other.HotkeyEnabled;
+        HotkeyValue = other.HotkeyValue;
+        ShowNotification = other.ShowNotification;
+        CheckUpdateOnStartup = other.CheckUpdateOnStartup;
+        MinIntervalSeconds = other.MinIntervalSeconds;
+
+        Sanitize(); // 兜底：保证目标对象始终钳制在安全范围
+    }
+
     // ---------- 清理方式开关 ----------
     public bool CleanWorkingSet { get; set; } = true;
     public bool CleanSystemCache { get; set; } = false;       // 需管理员
@@ -98,6 +154,12 @@ public sealed class AppConfig
             .Where(t => TimeSpan.TryParseExact(t, new[] { @"h\:mm", @"hh\:mm" }, null, out _))
             .DefaultIfEmpty("12:00")
             .ToList();
+
+        // 每周触发日钳制：越界枚举值（手改 config / 导入外部配置可能写入 99 之类）回退到周日，
+        // 否则 cmbWeekday.SelectedIndex = (int)WeeklyDay 会越界抛异常
+        WeeklyDay = WeeklyDay is >= DayOfWeek.Sunday and <= DayOfWeek.Saturday
+            ? WeeklyDay
+            : DayOfWeek.Sunday;
 
         // 热键钳制：手改 config.json 可能注入 Win 键位（0x5B/0x5C）、纯修饰键（无实际键位）
         // 或空组合。Win 键位会注册出抢占系统快捷键的全局热键，其余两种注册无效。

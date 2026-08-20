@@ -19,12 +19,9 @@ internal static class ConfigStore
         {
             if (File.Exists(Path_))
             {
-                var cfg = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(Path_), Opts);
-                if (cfg != null)
-                {
-                    cfg.Sanitize(); // 钳制手改配置中的非法值
-                    return cfg;
-                }
+                // 解析 + Sanitize 统一走 AppConfig.TryParse（与「导入配置」同一入口，行为一致）
+                var cfg = AppConfig.TryParse(File.ReadAllText(Path_));
+                if (cfg != null) return cfg;
             }
         }
         catch

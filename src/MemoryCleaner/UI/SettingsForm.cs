@@ -275,12 +275,110 @@ internal sealed class SettingsForm : Form
         AddRow(cardBehavior, Caption("两次清理的最小间隔（防止清理过于频繁）"));
         numMinInterval = Num(config.MinIntervalSeconds, 10, 3600);
         AddRow(cardBehavior, Row(numMinInterval, Suffix("秒")));
+
+        // ---------- 配置导入 / 导出 ----------
+        AddRow(cardBehavior, Caption("迁移或备份：导出当前设置，换机后导入恢复"));
+        var btnExport = MakeButton("导出配置…", Color.FromArgb(233, 241, 253), Accent);
+        var btnImport = MakeButton("导入配置…", Color.FromArgb(233, 241, 253), Accent);
+        btnExport.Click += (_, _) => ExportConfig();
+        btnImport.Click += (_, _) => ImportConfig();
+        AddRow(cardBehavior, Row(btnExport, btnImport));
+
         stack.Controls.Add(cardBehavior);
 
         AcceptButton = btnOk;
         CancelButton = btnCancel;
         btnOk.Click += (_, _) => DialogResult = Apply() ? DialogResult.OK : DialogResult.None;
         btnCancel.Click += (_, _) => DialogResult = DialogResult.Cancel;
+    }
+
+    /// <summary>导出配置为 JSON 文件。导出的值是上次「保存」的配置（未保存的编辑需先点保存）。</summary>
+    private void ExportConfig()
+    {
+        using var dlg = new SaveFileDialog
+        {
+            Title = "导出配置",
+            FileName = "MemoryCleaner-config.json",
+            Filter = "JSON 配置 (*.json)|*.json",
+            DefaultExt = "json",
+            OverwritePrompt = true,
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            string json = System.Text.Json.JsonSerializer.Serialize(_config,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(dlg.FileName, json);
+            MessageBox.Show(this, "配置已导出。\n\n可在另一台机器上用「导入配置」恢复。", "导出成功",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"导出失败：{ex.Message}", "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    /// <summary>从文件导入配置：解析 + 钳制（AppConfig.TryParse），确认后回填 UI。</summary>
+    private void ImportConfig()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "导入配置",
+            Filter = "JSON 配置 (*.json)|*.json|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            // fail-closed：无法解析（损坏/非法）一律不导入
+            var imported = AppConfig.TryParse(File.ReadAllText(dlg.FileName));
+            if (imported == null)
+            {
+                MessageBox.Show(this, "该文件不是有效的配置或已损坏，未导入。", "导入失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (MessageBox.Show(this, "导入将覆盖当前设置（阈值 / 时间点 / 白名单等）。确定？", "确认导入",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            ApplyImported(imported);
+            MessageBox.Show(this, "已导入，界面已按导入值更新，点「保存」生效。", "导入成功",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"导入失败：{ex.Message}", "导入失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    /// <summary>用导入的配置值覆盖当前对象（引用不变，外部经 Result 拿到同一对象），并回填控件显示。</summary>
+    private void ApplyImported(AppConfig imported)
+    {
+        _config.CopyFrom(imported);
+
+        chkWorkingSet.Checked = imported.CleanWorkingSet;
+        chkSystemCache.Checked = imported.CleanSystemCache;
+        chkCacheGentle.Checked = imported.SystemCacheGentle;
+        chkKill.Checked = imported.KillHighUsageProcesses;
+        chkKillWarnOnly.Checked = !imported.KillActuallyTerminates;
+        chkThreshold.Checked = imported.ThresholdEnabled;
+        numThreshold.Value = imported.ThresholdPercent;
+        chkInterval.Checked = imported.IntervalEnabled;
+        numInterval.Value = imported.IntervalMinutes;
+        chkSchedule.Checked = imported.ScheduleEnabled;
+        txtDailyTimes.Text = string.Join(", ", imported.DailyTimes);
+        chkWeekly.Checked = imported.WeeklyEnabled;
+        cmbWeekday.SelectedIndex = (int)imported.WeeklyDay;
+        numKillThreshold.Value = imported.KillThresholdMB;
+        txtWhitelist.Text = string.Join(", ", imported.ProcessWhitelist);
+        chkSkipFullscreen.Checked = imported.SkipWhenFullscreen;
+        chkHotkey.Checked = imported.HotkeyEnabled;
+        boxHotkey.Value = (Keys)imported.HotkeyValue;
+        chkAutoUpdate.Checked = imported.CheckUpdateOnStartup;
+        chkNotify.Checked = imported.ShowNotification;
+        numMinInterval.Value = imported.MinIntervalSeconds;
+        // chkStartup 不随导入覆盖：开机自启以注册表实时态为准
     }
 
     private bool Apply()
