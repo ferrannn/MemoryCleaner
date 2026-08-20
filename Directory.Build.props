@@ -2,9 +2,10 @@
 
   <!-- 版本号单一来源：所有项目文件通过 $(Version) 引用，发版只改这一处 -->
   <PropertyGroup>
-    <Version>1.5.2</Version>
+    <Version>1.5.3</Version>
     <AssemblyVersion>$(Version)</AssemblyVersion>
     <FileVersion>$(Version)</FileVersion>
   </PropertyGroup>
 
 </Project>
+
