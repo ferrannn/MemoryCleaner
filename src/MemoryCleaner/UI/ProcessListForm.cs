@@ -102,18 +102,11 @@ internal sealed class ProcessListForm : Form
 
     private string StateText(string name)
     {
-        if (NeverKillNames.Contains(name)) return "系统保护";
+        // 保护名单与清理器同源（ProcessProtection），不再各自维护副本
+        if (ProcessProtection.CriticalProcesses.Contains(name)) return "系统保护";
         if (_whitelist.Contains(name)) return "白名单";
         return _config.KillActuallyTerminates ? "可清理/可结束" : "可清理（当前仅提示）";
     }
-
-    // 与 ProcessKiller.NeverKill 同步的关键进程表（只读副本）
-    private static readonly HashSet<string> NeverKillNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "System", "Idle", "Registry", "Memory Compression", "Secure System",
-        "csrss", "smss", "wininit", "winlogon", "lsass", "lsaiso", "services",
-        "svchost", "dwm", "explorer", "MemoryCleaner",
-    };
 
     private void LoadData()
     {

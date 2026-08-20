@@ -40,14 +40,17 @@ internal static class Program
         }
         catch (AbandonedMutexException)
         {
-            // 上一个实例异常退出后 Mutex 被遗弃，当前实例可以接管
+            // 上一个实例异常退出后 Mutex 被遗弃，当前实例可以接管；
+            // 先释放被遗弃的旧句柄再重建，避免句柄泄漏
+            _mutex?.Dispose();
             _mutex = new Mutex(true, @"Global\MemoryCleaner_SingleInstance", out _);
         }
         catch (Exception ex)
         {
-            // Mutex 创建失败（如权限问题）→ 记录日志但继续运行，不阻塞程序
+            // Mutex 创建失败（如权限问题）→ 记录日志但继续运行，不阻塞程序。
+            // 代价是可能双实例（双托盘/热键冲突），后果受控，比沉默退出可接受。
             CrashLog.Write(ex, "MutexInit");
-            RunLog.Write($"单实例 Mutex 创建失败: {ex.Message}，继续运行");
+            RunLog.Write($"单实例 Mutex 创建失败: {ex.Message}，继续运行（可能多实例）");
         }
 
         ApplicationConfiguration.Initialize();

@@ -17,13 +17,6 @@ internal sealed class ProcessKiller : ICleaner
 
     public bool IsSupported => true;
 
-    private static readonly HashSet<string> NeverKill = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "System", "Idle", "Registry", "Memory Compression", "Secure System",
-        "csrss", "smss", "wininit", "winlogon", "lsass", "lsaiso", "services",
-        "svchost", "dwm", "explorer", "MemoryCleaner",
-    };
-
     /// <summary>单个进程的工作集大小（字节），读取失败返回 -1。</summary>
     private static long GetWorkingSetBytes(Process proc)
     {
@@ -55,7 +48,7 @@ internal sealed class ProcessKiller : ICleaner
         foreach (var p in ProcessEnumerator.GetAll())
         {
             if (p.WorkingSetBytes <= 0) continue;
-            bool isProtected = NeverKill.Contains(p.Name);
+            bool isProtected = ProcessProtection.CriticalProcesses.Contains(p.Name);
             bool isWhitelisted = whitelist.Contains(p.Name);
             list.Add(new ProcessMemInfo(p.Pid, p.Name, p.WorkingSetBytes, isProtected, isWhitelisted));
         }
@@ -86,7 +79,7 @@ internal sealed class ProcessKiller : ICleaner
             {
                 if (p.Pid <= 4) continue;
                 if (p.Name.Length == 0) continue; // 读不到名字的进程一律跳过：无法判定白名单/保护，宁可不动
-                if (ProcessFilter.IsSkipped(p.Name, NeverKill, whitelist)) continue;
+                if (ProcessFilter.IsSkipped(p.Name, ProcessProtection.CriticalProcesses, whitelist)) continue;
 
                 long ws = p.WorkingSetBytes;
                 if (!ProcessFilter.ExceedsThreshold(ws, thresholdBytes)) continue;

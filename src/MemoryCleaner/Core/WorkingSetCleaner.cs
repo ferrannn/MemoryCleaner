@@ -24,14 +24,6 @@ internal sealed class WorkingSetCleaner : ICleaner
 
     public bool IsSupported => true;
 
-    // 绝对不能碰的系统关键进程
-    private static readonly HashSet<string> CriticalProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "System", "Idle", "Registry", "Memory Compression", "Secure System",
-        "csrss", "smss", "wininit", "winlogon", "lsass", "lsaiso", "services",
-        "svchost", "dwm", "explorer", "SystemSettings", "MemoryCleaner",
-    };
-
     /// <param name="ctx">白名单进程的工作集同样不清理。清空工作集会让进程的页面被迫重新
     /// 缺页读回，对游戏等实时程序是可感知的卡顿，因此白名单必须在此同样生效，
     /// 而不能只保护「结束进程」。</param>
@@ -48,7 +40,7 @@ internal sealed class WorkingSetCleaner : ICleaner
         foreach (var p in ProcessEnumerator.GetAll())
         {
             if (p.Pid <= 4) continue; // Idle / System
-            if (ProcessFilter.IsSkipped(p.Name, CriticalProcesses, whitelist)) continue;
+            if (ProcessFilter.IsSkipped(p.Name, ProcessProtection.CriticalProcesses, whitelist)) continue;
 
             try
             {

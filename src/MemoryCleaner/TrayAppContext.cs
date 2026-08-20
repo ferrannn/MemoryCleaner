@@ -27,6 +27,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private MemoryDetailPopup? _popup;            // 单击托盘弹出的内存详情浮窗（仅一个实例）
     private System.Windows.Forms.Timer? _singleClickTimer; // 单击/双击区分用延时
     private readonly SessionWatcher _session;      // 关机/注销提前收尾
+    private volatile bool _exiting;                 // 退出已开始：在途投递的 UI 回调直接空转，不再碰已释放对象
 
     public TrayAppContext()
     {
@@ -242,6 +243,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void UpdateTrayMemory(MemorySnapshot snap)
     {
+        if (_exiting) return; // 退出中：不再碰已释放的 _tray/_sparkline
         _sparkline.AddSample(snap.LoadPercent);
 
         // 仅在百分比变化时重建图标，减少 GDI 分配
@@ -261,6 +263,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void HandleCleaned(CleanSummary s)
     {
+        if (_exiting) return; // 退出中：不再写已 Dispose 的 _history
         _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.WorkingSetTouched));
 
         if (!_config.ShowNotification) return;
@@ -418,6 +421,9 @@ internal sealed class TrayAppContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        // 先置退出标志：所有已投递/在途的 UI 回调（MemoryUpdated/Cleaned）直接空转，
+        // 不会再碰即将 Dispose 的历史/托盘对象（防最后一条历史丢失 + 处置竞态异常）
+        _exiting = true;
         // 先停调度器（等待在途回调/清理收尾），再销毁托盘，避免回调访问已释放的 NotifyIcon
         _scheduler.Dispose();
         _history.Dispose(); // 落盘未写入的历史 + 释放延迟写定时器

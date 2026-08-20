@@ -110,9 +110,14 @@ public sealed class CleanHistory : IDisposable
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
-            File.WriteAllText(Path_, JsonSerializer.Serialize(copy, Opts));
+            // 原子写（临时文件 + Move 替换），与配置写入同策略：写半途崩溃不损坏原文件
+            Config.ConfigFile.WriteAtomic(Path_, JsonSerializer.Serialize(copy, Opts));
         }
-        catch { /* 写失败不致命；下次 Flush 重试（dirty 已被清，但内存仍完好） */ }
+        catch
+        {
+            // 写失败：置回 dirty，等待下次 Flush 重试，绝不静默丢这批记录
+            lock (_lock) _dirty = true;
+        }
     }
 
     public void Dispose()
