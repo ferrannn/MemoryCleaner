@@ -47,6 +47,10 @@ public sealed class CleanScheduler : IDisposable
     public event Action<CleanSummary>? Cleaned;
     /// <summary>每次 Tick 后回调当前内存占用，用于刷新托盘图标（后台线程）。</summary>
     public event Action<MemorySnapshot>? MemoryUpdated;
+    /// <summary>一轮清理开始（后台线程；用于 UI 显示"清理中…"状态）。</summary>
+    public event Action? CleaningStarted;
+    /// <summary>一轮清理结束（后台线程，无论成功失败触发）。</summary>
+    public event Action? CleaningFinished;
 
     public CleanScheduler(
         AppConfig config,
@@ -142,6 +146,9 @@ public sealed class CleanScheduler : IDisposable
             if ((_timeProvider.GetLocalNow() - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
             _isCleaning = true;
         }
+
+        // 通知 UI"清理开始"（后台线程；订阅方需自行投递回 UI 线程）
+        SafeInvoke(() => CleaningStarted?.Invoke());
         try
         {
             long beforeAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
@@ -190,6 +197,7 @@ public sealed class CleanScheduler : IDisposable
         finally
         {
             lock (_cleanLock) _isCleaning = false;
+            SafeInvoke(() => CleaningFinished?.Invoke());
         }
     }
 

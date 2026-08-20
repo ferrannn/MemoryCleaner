@@ -18,6 +18,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private ToolStripMenuItem _pauseItem;   // 在 BuildMenu 中创建
     private ToolStripMenuItem _cacheItem;   // 在 BuildMenu 中创建
+    private ToolStripMenuItem _cleanNowItem; // 在 BuildMenu 中创建（清理期间变"清理中…"）
     private bool _paused;
 
     private readonly CleanHistory _history;
@@ -40,6 +41,9 @@ internal sealed class TrayAppContext : ApplicationContext
         _scheduler = new CleanScheduler(_config);
         _scheduler.Cleaned += OnCleaned;
         _scheduler.MemoryUpdated += OnMemoryUpdated;
+        // 清理中状态（后台线程触发，投递回 UI 线程更新菜单）
+        _scheduler.CleaningStarted += () => _ui.Post(() => UpdateCleaningState(true));
+        _scheduler.CleaningFinished += () => _ui.Post(() => UpdateCleaningState(false));
 
         _hotkey = new HotkeyWindow();
         _hotkey.Pressed += OnHotkeyPressed;
@@ -77,7 +81,8 @@ internal sealed class TrayAppContext : ApplicationContext
         // 顶部：内存占用迷你曲线（自绘控件宿主）
         AddSparkline(menu);
 
-        menu.Items.Add("立即清理", null, (_, _) => _scheduler.CleanNow());
+        _cleanNowItem = new ToolStripMenuItem("立即清理", null, (_, _) => _scheduler.CleanNow());
+        menu.Items.Add(_cleanNowItem);
         menu.Items.Add(new ToolStripSeparator());
 
         _cacheItem = new ToolStripMenuItem("清理系统缓存（需管理员）")
@@ -225,6 +230,14 @@ internal sealed class TrayAppContext : ApplicationContext
     private void OnMemoryUpdated(MemorySnapshot snap)
         => _ui.Post(() => UpdateTrayMemory(snap));
 
+    /// <summary>清理进行中：禁用"立即清理"与"清理系统缓存"，避免菜单点击在清理中途叠加触发。</summary>
+    private void UpdateCleaningState(bool cleaning)
+    {
+        _cleanNowItem.Text = cleaning ? "清理中…" : "立即清理";
+        _cleanNowItem.Enabled = !cleaning;
+        if (_cacheItem != null) _cacheItem.Enabled = !cleaning && MemoryInfoProvider.IsElevated();
+    }
+
     private uint _lastShownPercent = uint.MaxValue;
 
     private void UpdateTrayMemory(MemorySnapshot snap)
@@ -251,6 +264,12 @@ internal sealed class TrayAppContext : ApplicationContext
         _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.WorkingSetTouched));
 
         if (!_config.ShowNotification) return;
+
+        // 节流：60 秒内只弹一次气泡——内存持续高位时可能多次自动清理，避免连弹打扰
+        if (_lastBalloonAt != DateTime.MinValue && (DateTime.Now - _lastBalloonAt).TotalSeconds < 60)
+            return;
+        _lastBalloonAt = DateTime.Now;
+
         string freed = s.BytesFreed >= 1024 * 1024
             ? $"{s.BytesFreed / 1024.0 / 1024.0:F0} MB"
             : $"{s.BytesFreed / 1024.0:F0} KB";
@@ -260,6 +279,8 @@ internal sealed class TrayAppContext : ApplicationContext
         _tray.BalloonTipText = $"释放约 {freed}，触及 {s.WorkingSetTouched} 个进程，累计释放约 {total}";
         _tray.ShowBalloonTip(3000);
     }
+
+    private DateTime _lastBalloonAt = DateTime.MinValue;
 
     private void OpenSettings()
     {
@@ -396,6 +417,7 @@ internal sealed class TrayAppContext : ApplicationContext
     {
         // 先停调度器（等待在途回调/清理收尾），再销毁托盘，避免回调访问已释放的 NotifyIcon
         _scheduler.Dispose();
+        _history.Dispose(); // 落盘未写入的历史 + 释放延迟写定时器
         _hotkey.Dispose(); // 注销热键，否则重启后同一组合键会注册失败
         _session.Dispose();
         _singleClickTimer?.Stop();
