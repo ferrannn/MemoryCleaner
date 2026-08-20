@@ -39,7 +39,8 @@ internal static class ConfigStore
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(Path_, JsonSerializer.Serialize(cfg, Opts));
+            // 原子替换 + 防符号链接：写临时文件再 Move 覆盖目标本体（见 ConfigFile）
+            ConfigFile.WriteAtomic(Path_, JsonSerializer.Serialize(cfg, Opts));
         }
         catch
         {

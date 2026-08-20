@@ -162,7 +162,7 @@ TrayAppContext.CheckForUpdateAsync
 | # | 问题 | 风险 | 状态 |
 |---|---|---|---|
 | 1a | `.new` 符号链接覆盖任意文件（更新下载落盘） | 中 | ✅ v1.5.1 `OpenNewExclusive`：删除已存在 `.new`（删链接本体不跟随）+ `FileMode.CreateNew` 独占创建，被再次预置即抛错 fail-closed（更新守护事项：#1b） |
-| 1b | 便携模式 / 可写安装目录下低权限用户可注入 `config.json`（篡改清理参数/诱导行为） | 中 | ⏳ **未修**：`ConfigStore.Save` 仍用 `File.WriteAllText`（跟随符号链接）。缓解：配置文件只影响本程序自身行为（非提权），且 `Sanitize` 钳制数值；建议后续用「写临时文件+Move 替换」或独占句柄防符号链接 |
+| 1b | 便携模式 / 可写安装目录下低权限用户可注入 `config.json`（篡改清理参数/诱导行为）或预置符号链接 | 中 | ✅ v1.5.1 `ConfigFile.WriteAtomic`：写临时文件 + `File.Move` 原子替换——Move 覆盖会替换 config.json **本体**（含符号链接）不跟随，杜绝"写配置→覆盖任意文件"；顺带避免写半途崩溃损坏配置。注入内容层面由 `Sanitize` 钳制兜底 |
 | 2 | 杀进程按进程名匹配，保护名单可被同名恶意进程绕过 | 中 | ⚠️ 保持现状（见下方说明） |
 | 3 | 自替换后 `Start-Process` 重启失败被 `try{}catch{}` 吞掉，用户看到"更新完成"但程序没起来 | 低 | ✅ v1.5.0 失败写 `%TEMP%\mc-update-fail-*.log`；v1.5.1 额外写 `<exe>.update-failed` 标记，下次启动弹窗告知 |
 | 4 | 热键 `HotkeyValue` 来自 config 无输入校验 | 低 | ✅ v1.5.0 `Sanitize` 钳制 + `HotkeyWindow` 双保险（见 HotkeyRules） |
