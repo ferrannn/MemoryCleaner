@@ -42,12 +42,6 @@ internal static class UiTheme
     /// <summary>卡片/面板底色（白）。</summary>
     public static readonly Color CardBg = Color.White;
 
-    /// <summary>次要面板底色（更浅的蓝灰，混混在背景上区隔出面板）。</summary>
-    public static readonly Color PanelBg = Color.FromArgb(0xE8, 0xF5, 0xFF);
-
-    /// <summary>卡片边框（天蓝）。</summary>
-    public static readonly Color CardBorder = BrandSoft;
-
     // ---------- 文本 ----------
     /// <summary>主文本（深蓝黑）。</summary>
     public static readonly Color TextMain = Color.FromArgb(0x1A, 0x2B, 0x4A);
@@ -59,16 +53,7 @@ internal static class UiTheme
     public static readonly Color TextOnBrand = Color.White;
 
     // ---------- 按钮 ----------
-    /// <summary>主按钮底色（深蓝）。</summary>
-    public static readonly Color BtnPrimaryBg = BrandDeep;
-
-    /// <summary>次按钮底色（浅蓝灰）。</summary>
-    public static readonly Color BtnSecondaryBg = Color.FromArgb(0xE8, 0xF2, 0xFF);
-
-    /// <summary>次按钮文字。</summary>
-    public static readonly Color BtnSecondaryFg = TextMain;
-
-    /// <summary>浅色链接按钮底色（如"查看进程"）—— 用次级强调的浅化。</summary>
+    /// <summary>浅色链接按钮底色（如"查看进程"）—— 浅蓝。</summary>
     public static readonly Color BtnSoftBg = Color.FromArgb(0xDD, 0xEE, 0xFF);
 
     // ---------- 字体 ----------

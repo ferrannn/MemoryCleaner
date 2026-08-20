@@ -6,7 +6,8 @@ namespace MemoryCleaner.Core;
 
 /// <summary>
 /// 结束内存占用过高的进程。
-/// 默认【仅提示不结束】，需用户显式开启；白名单与系统关键进程绝不结束。
+/// 总开关 KillHighUsageProcesses（默认关，开启需确认）；KillActuallyTerminates=false 时
+/// 只提示不真正结束（默认 true=直接结束）。白名单与系统关键进程（ProcessProtection）绝不结束。
 /// 枚举全部改为 ProcessEnumerator（一次系统调用），仅对要动手的进程才开句柄。
 /// </summary>
 internal sealed class ProcessKiller : ICleaner

@@ -145,9 +145,17 @@ internal sealed class TrayAppContext : ApplicationContext
     /// <summary>双击托盘 = 立即清理；同时取消"单击弹详情"的延时任务（避免双击先弹窗）。</summary>
     private void OnTrayDoubleClick()
     {
-        _singleClickTimer?.Stop();
-        _singleClickTimer = null;
+        StopSingleClickTimer();
         _scheduler.CleanNow();
+    }
+
+    /// <summary>停止并释放 250ms 单击识别 Timer（消除重复单击/双击/退出路径的句柄泄漏）。</summary>
+    private void StopSingleClickTimer()
+    {
+        if (_singleClickTimer == null) return;
+        _singleClickTimer.Stop();
+        _singleClickTimer.Dispose();
+        _singleClickTimer = null;
     }
 
     /// <summary>
@@ -172,7 +180,7 @@ internal sealed class TrayAppContext : ApplicationContext
         }
         _lastSingleClickAt = now;
 
-        _singleClickTimer?.Stop();
+        StopSingleClickTimer(); // 旧 Timer 停止 + 释放
         var timer = new System.Windows.Forms.Timer { Interval = 250 };
         _singleClickTimer = timer;
         // 用局部捕获 timer，避免字段被后续单击替换后旧回调误关新弹窗
@@ -264,7 +272,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private void HandleCleaned(CleanSummary s)
     {
         if (_exiting) return; // 退出中：不再写已 Dispose 的 _history
-        _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.WorkingSetTouched));
+        _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.ProcessesTouched));
 
         if (!_config.ShowNotification) return;
 
@@ -282,7 +290,7 @@ internal sealed class TrayAppContext : ApplicationContext
         // 附上累计释放量，让用户直观感受长期效果
         string total = Format.Bytes(_history.TotalFreed());
         _tray.BalloonTipTitle = $"已清理（{s.Trigger}）";
-        _tray.BalloonTipText = $"释放约 {freed}，触及 {s.WorkingSetTouched} 个进程，累计释放约 {total}";
+        _tray.BalloonTipText = $"释放约 {freed}，触及 {s.ProcessesTouched} 个进程，累计释放约 {total}";
         _tray.ShowBalloonTip(3000);
     }
 

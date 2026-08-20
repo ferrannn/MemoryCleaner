@@ -72,21 +72,18 @@ internal sealed class MemoryDetailPopup : Form
         try
         {
             var snap = MemoryInfoProvider.GetSnapshot();
-            string used = FormatMB((long)snap.UsedPhysBytes);
-            string avail = FormatMB((long)snap.AvailPhysBytes);
-            string total = FormatMB((long)snap.TotalPhysBytes);
 
             // TOP3 工作集进程（跳过受保护/空名）
             var top = ProcessEnumerator.GetAll()
                 .Where(p => p.WorkingSetBytes > 0 && p.Name.Length > 0)
                 .OrderByDescending(p => p.WorkingSetBytes)
                 .Take(3)
-                .Select(p => $"  {p.Name,-20} {FormatMB(p.WorkingSetBytes)}")
+                .Select(p => $"  {p.Name,-20} {Format.Bytes(p.WorkingSetBytes)}")
                 .ToArray();
 
             _content.Text = $"内存占用：{snap.LoadPercent}%\n" +
-                            $"已用     ：{used} / {total}\n" +
-                            $"可用     ：{avail}\n" +
+                            $"已用     ：{Format.Bytes((long)snap.UsedPhysBytes)} / {Format.Bytes((long)snap.TotalPhysBytes)}\n" +
+                            $"可用     ：{Format.Bytes((long)snap.AvailPhysBytes)}\n" +
                             $"\n最大进程（工作集）：\n{(top.Length == 0 ? "  （无数据）" : string.Join("\n", top))}\n\n" +
                             "（Esc 或单击此处关闭）";
         }
@@ -102,11 +99,6 @@ internal sealed class MemoryDetailPopup : Form
         var wa = System.Windows.Forms.Screen.GetWorkingArea(Rectangle.Empty);
         return new Point(wa.Right - PopupWidth - ScreenMargin, wa.Bottom - PopupHeight - ScreenMargin);
     }
-
-    private static string FormatMB(long b)
-        => b >= 1024L * 1024 * 1024 ? $"{b / 1024.0 / 1024 / 1024:F1} GB"
-         : b >= 1024L * 1024 ? $"{b / 1024.0 / 1024:F0} MB"
-         : $"{b / 1024.0:F0} KB";
 
     protected override void Dispose(bool disposing)
     {

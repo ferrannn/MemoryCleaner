@@ -12,8 +12,6 @@ internal static class NativeMethods
     internal const uint PROCESS_QUERY_INFORMATION = 0x0400;
     internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     internal const uint PROCESS_SET_QUOTA = 0x0100;
-    internal const uint PROCESS_TERMINATE = 0x0001;
-    internal const uint PROCESS_VM_READ = 0x0010;
 
     // ---------- 令牌特权 ----------
     internal const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
@@ -32,9 +30,6 @@ internal static class NativeMethods
     // ---------- 工作集清理 ----------
     [DllImport("psapi.dll", SetLastError = true)]
     internal static extern bool EmptyWorkingSet(IntPtr hProcess);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    internal static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
 
     // ---------- 内存状态 ----------
     [StructLayout(LayoutKind.Sequential)]
@@ -151,7 +146,6 @@ internal static class NativeMethods
     internal enum MEMORY_LIST_COMMAND
     {
         MemoryCaptureAccessedBits = 0,
-        MemoryCaptureAndResetAccessedBits = 1,
         MemoryEmptyWorkingSets = 2,
         MemoryFlushModifiedList = 3,
         MemoryPurgeStandbyList = 4,
@@ -169,7 +163,6 @@ internal static class NativeMethods
         QUNS_RUNNING_D3D_FULL_SCREEN = 3, // D3D 独占全屏（多数游戏）
         QUNS_PRESENTATION_MODE = 4,       // 用户开启了演示模式
         QUNS_ACCEPTS_NOTIFICATIONS = 5,   // 空闲，可打扰
-        QUNS_QUIET_TIME = 6,              // 安静时间
         QUNS_APP = 7,                     // 全屏的商店应用（Win8+）
     }
 

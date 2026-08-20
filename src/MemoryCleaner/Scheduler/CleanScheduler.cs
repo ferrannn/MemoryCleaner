@@ -9,7 +9,7 @@ namespace MemoryCleaner.Scheduler;
 /// </summary>
 public sealed record CleanSummary(
     string Trigger,
-    int WorkingSetTouched,
+    int ProcessesTouched,
     long BytesFreed,
     IReadOnlyList<string> Notes);
 
@@ -38,7 +38,13 @@ public sealed class CleanScheduler : IDisposable
     private bool _isCleaning;
     private bool _disposed;
 
-    public AppConfig Config { get; private set; }
+    private volatile AppConfig _config;
+    /// <summary>当前配置（后台 Timer 线程与 UI 线程并发读写，volatile 保证可见性）。</summary>
+    public AppConfig Config
+    {
+        get => _config;
+        private set => _config = value;
+    }
 
     /// <summary>暂停自动清理（手动"立即清理"不受影响）。</summary>
     public bool Paused { get; set; }

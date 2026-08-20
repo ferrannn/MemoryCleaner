@@ -122,7 +122,7 @@ internal sealed class ProcessListForm : Form
                 _whitelist.Contains(p.Name),
                 p.Name,
                 p.Pid,
-                FormatMB(p.WorkingSetBytes),
+                Format.Bytes(p.WorkingSetBytes),
                 state);
             var row = _grid.Rows[idx];
 
@@ -148,8 +148,6 @@ internal sealed class ProcessListForm : Form
         _config.ProcessWhitelist = _whitelist.OrderBy(x => x).ToList();
         ConfigStore.Save(_config);
     }
-
-    private static string FormatMB(long bytes) => $"{bytes / 1024.0 / 1024.0:F0} MB";
 
     private static Button FlatButton(string text, Color bg, Color fg)
     {

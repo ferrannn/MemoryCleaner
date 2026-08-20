@@ -43,6 +43,11 @@ internal static class ProcessEnumerator
 
     public static List<ProcessInfo> GetAll()
     {
+        // 字段偏移为 x64 实测校准；32 位（x86）进程下结构布局不同，会静默读出错位数据。
+        // 明确拒绝非 64 位环境：宁可不清也不误判（与 fail-closed 语义一致）。
+        if (IntPtr.Size != 8)
+            return new List<ProcessInfo>();
+
         int bufferSize = InitialBufferSize;
         while (bufferSize <= MaxBufferSize)
         {
