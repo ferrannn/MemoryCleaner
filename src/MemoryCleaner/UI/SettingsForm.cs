@@ -355,34 +355,13 @@ internal sealed class SettingsForm : Form
     /// <summary>用导入的配置值覆盖当前对象（引用不变，外部经 Result 拿到同一对象），并回填控件显示。</summary>
     private void ApplyImported(AppConfig imported)
     {
-        _config.CopyFrom(imported);
-
-        chkWorkingSet.Checked = imported.CleanWorkingSet;
-        chkSystemCache.Checked = imported.CleanSystemCache;
-        chkCacheGentle.Checked = imported.SystemCacheGentle;
-        chkKill.Checked = imported.KillHighUsageProcesses;
-        chkKillWarnOnly.Checked = !imported.KillActuallyTerminates;
-        chkThreshold.Checked = imported.ThresholdEnabled;
-        numThreshold.Value = imported.ThresholdPercent;
-        chkInterval.Checked = imported.IntervalEnabled;
-        numInterval.Value = imported.IntervalMinutes;
-        chkSchedule.Checked = imported.ScheduleEnabled;
-        txtDailyTimes.Text = string.Join(", ", imported.DailyTimes);
-        chkWeekly.Checked = imported.WeeklyEnabled;
-        cmbWeekday.SelectedIndex = (int)imported.WeeklyDay;
-        numKillThreshold.Value = imported.KillThresholdMB;
-        txtWhitelist.Text = string.Join(", ", imported.ProcessWhitelist);
-        chkSkipFullscreen.Checked = imported.SkipWhenFullscreen;
-        chkHotkey.Checked = imported.HotkeyEnabled;
-        boxHotkey.Value = (Keys)imported.HotkeyValue;
-        chkAutoUpdate.Checked = imported.CheckUpdateOnStartup;
-        chkNotify.Checked = imported.ShowNotification;
-        numMinInterval.Value = imported.MinIntervalSeconds;
-        // chkStartup 不随导入覆盖：开机自启以注册表实时态为准
+        _config.CopyFrom(imported);   // 回到当前对象（含 Sanitize 兜底）
+        PopulateControls(_config);    // 界面回填，立即反映导入值
     }
 
     private bool Apply()
     {
+        // 校验时间点格式（拆分 + 4 种宽松格式），非法则拒绝保存
         var times = txtDailyTimes.Text
             .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         string[] formats = { @"h\:mm", @"hh\:mm", @"H\:mm", @"HH\:mm" };
@@ -395,38 +374,76 @@ internal sealed class SettingsForm : Form
                 return false;
             }
         }
+        var formattedTimes = times.Select(t => TimeSpan.Parse(t).ToString(@"hh\:mm")).ToList();
 
-        _config.CleanWorkingSet = chkWorkingSet.Checked;
-        _config.CleanSystemCache = chkSystemCache.Checked;
-        _config.SystemCacheGentle = chkCacheGentle.Checked;
-        _config.KillHighUsageProcesses = chkKill.Checked;
-        _config.KillActuallyTerminates = !chkKillWarnOnly.Checked;
+        // 统一从控件采集到配置（与 PopulateControls 成对，字段映射只维护这一处）
+        CaptureControls(_config, formattedTimes);
 
-        _config.ThresholdEnabled = chkThreshold.Checked;
-        _config.ThresholdPercent = (int)numThreshold.Value;
-        _config.IntervalEnabled = chkInterval.Checked;
-        _config.IntervalMinutes = (int)numInterval.Value;
-        _config.ScheduleEnabled = chkSchedule.Checked;
-        _config.DailyTimes = times.Select(t => TimeSpan.Parse(t).ToString(@"hh\:mm")).ToList();
-        _config.WeeklyEnabled = chkWeekly.Checked;
-        _config.WeeklyDay = (DayOfWeek)cmbWeekday.SelectedIndex;
-
-        _config.KillThresholdMB = (int)numKillThreshold.Value;
-        _config.ProcessWhitelist = txtWhitelist.Text
-            .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
-
-        _config.SkipWhenFullscreen = chkSkipFullscreen.Checked;
-        // 热键勾选了却没设组合键时自动关掉，避免保存出一个不可能生效的状态
+        // Apply 专属特殊处理（采集无法自行推导的派生状态）：
+        // 1. 热键勾选了却没设组合键时自动关掉，避免保存出一个不可能生效的状态
         _config.HotkeyEnabled = chkHotkey.Checked && boxHotkey.Value != Keys.None;
-        _config.HotkeyValue = (int)boxHotkey.Value;
-        _config.CheckUpdateOnStartup = chkAutoUpdate.Checked;
-        _config.ShowNotification = chkNotify.Checked;
-        _config.MinIntervalSeconds = (int)numMinInterval.Value;
+        // 2. 开机自启由注册表驱动 + 状态校验
         _config.RunAtStartup = chkStartup.Checked;
         StartupManager.Set(chkStartup.Checked);
 
         return true;
+    }
+
+    // ===================== 字段 ↔ 控件 映射（唯一一处成对维护） =====================
+
+    /// <summary>把配置值回填到控件（导入时用；chkStartup 独立由注册表驱动，不覆盖）。</summary>
+    private void PopulateControls(AppConfig c)
+    {
+        chkWorkingSet.Checked = c.CleanWorkingSet;
+        chkSystemCache.Checked = c.CleanSystemCache;
+        chkCacheGentle.Checked = c.SystemCacheGentle;
+        chkKill.Checked = c.KillHighUsageProcesses;
+        chkKillWarnOnly.Checked = !c.KillActuallyTerminates;
+        chkThreshold.Checked = c.ThresholdEnabled;
+        numThreshold.Value = c.ThresholdPercent;
+        chkInterval.Checked = c.IntervalEnabled;
+        numInterval.Value = c.IntervalMinutes;
+        chkSchedule.Checked = c.ScheduleEnabled;
+        txtDailyTimes.Text = string.Join(", ", c.DailyTimes);
+        chkWeekly.Checked = c.WeeklyEnabled;
+        cmbWeekday.SelectedIndex = (int)c.WeeklyDay;
+        numKillThreshold.Value = c.KillThresholdMB;
+        txtWhitelist.Text = string.Join(", ", c.ProcessWhitelist);
+        chkSkipFullscreen.Checked = c.SkipWhenFullscreen;
+        chkHotkey.Checked = c.HotkeyEnabled;
+        boxHotkey.Value = (Keys)c.HotkeyValue;
+        chkAutoUpdate.Checked = c.CheckUpdateOnStartup;
+        chkNotify.Checked = c.ShowNotification;
+        numMinInterval.Value = c.MinIntervalSeconds;
+        chkKillWarnOnly.Enabled = chkKill.Checked; // 子选项联动：父项关掉则灰置
+    }
+
+    /// <summary>把控件值采集到配置（保存时用）。DailyTimes 已由调用方解析格式化（含校验）。</summary>
+    private void CaptureControls(AppConfig c, List<string> formattedTimes)
+    {
+        c.CleanWorkingSet = chkWorkingSet.Checked;
+        c.CleanSystemCache = chkSystemCache.Checked;
+        c.SystemCacheGentle = chkCacheGentle.Checked;
+        c.KillHighUsageProcesses = chkKill.Checked;
+        c.KillActuallyTerminates = !chkKillWarnOnly.Checked;
+        c.ThresholdEnabled = chkThreshold.Checked;
+        c.ThresholdPercent = (int)numThreshold.Value;
+        c.IntervalEnabled = chkInterval.Checked;
+        c.IntervalMinutes = (int)numInterval.Value;
+        c.ScheduleEnabled = chkSchedule.Checked;
+        c.DailyTimes = formattedTimes;
+        c.WeeklyEnabled = chkWeekly.Checked;
+        c.WeeklyDay = (DayOfWeek)cmbWeekday.SelectedIndex;
+        c.KillThresholdMB = (int)numKillThreshold.Value;
+        c.ProcessWhitelist = txtWhitelist.Text
+            .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+        c.SkipWhenFullscreen = chkSkipFullscreen.Checked;
+        c.HotkeyEnabled = chkHotkey.Checked;
+        c.HotkeyValue = (int)boxHotkey.Value;
+        c.CheckUpdateOnStartup = chkAutoUpdate.Checked;
+        c.ShowNotification = chkNotify.Checked;
+        c.MinIntervalSeconds = (int)numMinInterval.Value;
     }
 
     // ===================== 控件构造辅助 =====================
