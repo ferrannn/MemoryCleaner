@@ -15,6 +15,14 @@ internal static class UpdateChecker
     private const string Repo = "ferrannn/MemoryCleaner";
     private static readonly HttpClient Http = CreateClient();
 
+    // 更新检查结果缓存：GitHub 匿名 API 限流 60 次/小时/IP，手动连点或启动检查
+    // 频繁触发会被限流。5 分钟 TTL 内直接复用上次结果；并发请求合并为同一个任务。
+    private static readonly object ReleaseCacheLock = new();
+    private static ReleaseInfo? _cachedRelease;
+    private static DateTime _cachedAt = DateTime.MinValue;
+    private static Task<ReleaseInfo?>? _inflight;
+    private static readonly TimeSpan ReleaseCacheTtl = TimeSpan.FromMinutes(5);
+
     private static HttpClient CreateClient()
     {
         var h = new HttpClient();
@@ -65,6 +73,49 @@ internal static class UpdateChecker
     /// 每个源单独限时，避免几个源都超时时把用户晾在那里。
     /// </summary>
     public static async Task<ReleaseInfo?> GetLatestReleaseAsync(CancellationToken ct = default)
+    {
+        Task<ReleaseInfo?> task;
+        lock (ReleaseCacheLock)
+        {
+            // 合并进行中的请求：并发调用共享同一个 task，避免重复打 API
+            if (_inflight != null)
+                task = _inflight;
+            // TTL 内的缓存命中直接复用，避免手动连点打爆限流
+            else if (_cachedRelease != null && DateTime.UtcNow - _cachedAt < ReleaseCacheTtl)
+                task = Task.FromResult<ReleaseInfo?>(_cachedRelease);
+            else
+            {
+                task = FetchLatestReleaseCoreAsync(ct);
+                _inflight = task;
+            }
+        }
+        // 用调用方自己的 token 等待：取消只中止本调用方，既不影响共享任务，
+        // 也不会让第一个调用者的取消连坐其他等待者。失败的共享任务只会在
+        // 所有等待者看到同一异常后由 Core 清理 _inflight（见 FetchLatestReleaseCoreAsync）。
+        return await task.WaitAsync(ct);
+    }
+
+    private static async Task<ReleaseInfo?> FetchLatestReleaseCoreAsync(CancellationToken ct)
+    {
+        try
+        {
+            var result = await FetchLatestReleaseInnerAsync(ct);
+            lock (ReleaseCacheLock)
+            {
+                _inflight = null;
+                // 只有成功结果进缓存；失败不缓存，让下次重试
+                if (result != null) { _cachedRelease = result; _cachedAt = DateTime.UtcNow; }
+            }
+            return result;
+        }
+        catch
+        {
+            lock (ReleaseCacheLock) { _inflight = null; }
+            throw;
+        }
+    }
+
+    private static async Task<ReleaseInfo?> FetchLatestReleaseInnerAsync(CancellationToken ct)
     {
         foreach (var template in DownloadMirrors.ApiEndpoints)
         {
@@ -331,5 +382,12 @@ internal static class UpdateChecker
           + "  Copy-Item -LiteralPath $env:MC_CURRENT_EXE -Destination $env:MC_BACKUP_EXE -Force -ErrorAction SilentlyContinue\n"
           + "  Move-Item -LiteralPath $env:MC_NEW_EXE -Destination $env:MC_CURRENT_EXE -Force\n"
           + "  Start-Process -FilePath $env:MC_CURRENT_EXE\n"
-          + "} catch {}\n"));
+          + "} catch {\n"
+          + "  try {\n"
+          + "    $failLog = Join-Path $env:TEMP (\"mc-update-fail-\" + $env:MC_PID + \".log\")\n"
+          + "    $msgText = ($_.Exception.Message -replace \"`r`n\", \" \") -replace \"`n\", \" \" -replace \"`r\", \" \"\n"
+          + "    $msg = \"[\" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + \"] Self-replace failed: \" + $msgText + \" | exe=\" + $env:MC_CURRENT_EXE + \" | backup=\" + $env:MC_BACKUP_EXE + \" | new=\" + $env:MC_NEW_EXE\n"
+          + "    $msg | Out-File -FilePath $failLog -Encoding utf8 -Append\n"
+          + "  } catch {}\n"
+          + "}\n"));
 }

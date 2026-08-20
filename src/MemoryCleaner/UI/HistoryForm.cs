@@ -99,21 +99,13 @@ internal sealed class HistoryForm : Form
     private void Reload()
     {
         _grid.Rows.Clear();
-        foreach (var r in _history.Snapshot())
+        var snapshot = _history.Snapshot(); // 只取一次快照（内部全量复制，取两次纯浪费）
+        foreach (var r in snapshot)
         {
-            string freed = FormatBytes(r.BytesFreed);
+            string freed = Format.Bytes(r.BytesFreed);
             _grid.Rows.Add(r.Time.ToString("MM-dd HH:mm:ss"), r.Trigger, freed, r.ProcessesTouched);
         }
         var total = _history.TotalFreed();
-        int count = _history.Snapshot().Count;
-        _summary.Text = $"共 {count} 次清理，累计释放约 {FormatBytes(total)}";
-    }
-
-    private static string FormatBytes(long b)
-    {
-        if (b >= 1024L * 1024 * 1024) return $"{b / 1024.0 / 1024 / 1024:F2} GB";
-        if (b >= 1024L * 1024) return $"{b / 1024.0 / 1024:F1} MB";
-        if (b >= 1024L) return $"{b / 1024.0:F0} KB";
-        return $"{b} B";
+        _summary.Text = $"共 {snapshot.Count} 次清理，累计释放约 {Format.Bytes(total)}";
     }
 }

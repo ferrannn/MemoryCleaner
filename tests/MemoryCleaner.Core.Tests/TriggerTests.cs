@@ -52,6 +52,26 @@ public class TriggerTests
         Assert.False(t.ShouldFire(DateTime.Now, cfg, Snapshot(99)));
     }
 
+    [Fact]
+    public void Threshold_AfterFire_RequiresDipBeforeRearm()
+    {
+        // 迟滞（hysteresis=5）：触发后即使内存仍高于阈值也不再触发，
+        // 必须回落到阈值-5 以下才重新武装，防止"清了又满、满了又清"。
+        var cfg = NewConfig();
+        cfg.ThresholdEnabled = true;
+        cfg.ThresholdPercent = 80;
+
+        var t = new ThresholdTrigger();
+        // 首次 90% → 触发
+        Assert.True(t.ShouldFire(DateTime.Now, cfg, Snapshot(90)));
+        // 触发后仍处于 85% 高位 → 不触发（等待回落）
+        Assert.False(t.ShouldFire(DateTime.Now, cfg, Snapshot(85)));
+        // 回落到 74%（阈值-6，低于 75 的重武装线）→ 重新武装，不触发
+        Assert.False(t.ShouldFire(DateTime.Now, cfg, Snapshot(74)));
+        // 重新武装后再涨到 80% → 再次触发
+        Assert.True(t.ShouldFire(DateTime.Now, cfg, Snapshot(81)));
+    }
+
     // ---------- IntervalTrigger（固定间隔触发） ----------
 
     [Fact]

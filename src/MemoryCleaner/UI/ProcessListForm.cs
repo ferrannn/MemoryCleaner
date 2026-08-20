@@ -104,7 +104,7 @@ internal sealed class ProcessListForm : Form
     {
         if (NeverKillNames.Contains(name)) return "系统保护";
         if (_whitelist.Contains(name)) return "白名单";
-        return "可清理/可结束";
+        return _config.KillActuallyTerminates ? "可清理/可结束" : "可清理（当前仅提示）";
     }
 
     // 与 ProcessKiller.NeverKill 同步的关键进程表（只读副本）
@@ -147,7 +147,7 @@ internal sealed class ProcessListForm : Form
             }
         }
 
-        _summary.Text = $"共 {top.Count} 个进程，{overThreshold} 个超过结束阈值（{_config.KillThresholdMB} MB）。{Environment.NewLine}勾选“白名单”可保护进程不被清理工作集，也不被结束。";
+        _summary.Text = $"共 {top.Count} 个进程，{overThreshold} 个超过结束阈值（{_config.KillThresholdMB} MB）。{Environment.NewLine}勾选“白名单”可保护进程不被清理工作集，也不被结束。当前模式：{(_config.KillActuallyTerminates ? "直接结束" : "仅提示不结束")}。";
     }
 
     private void SaveWhitelist()

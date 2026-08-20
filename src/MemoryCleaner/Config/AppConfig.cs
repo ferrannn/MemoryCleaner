@@ -16,6 +16,13 @@ public sealed class AppConfig
     /// </summary>
     public bool SystemCacheGentle { get; set; } = true;
     public bool KillHighUsageProcesses { get; set; } = false; // 默认关闭
+    /// <summary>
+    /// 真正结束超标进程，还是仅提示（列出来但不结束）。
+    /// 默认 true=直接结束（与旧版行为一致）；改为 false 后 ProcessKiller 只统计并提示，
+    /// 让用户先看清哪些进程会被波及，再决定要不要开启真杀。
+    /// 仅在 KillHighUsageProcesses 为 true 时有意义。
+    /// </summary>
+    public bool KillActuallyTerminates { get; set; } = true;
 
     // ---------- 阈值触发 ----------
     public bool ThresholdEnabled { get; set; } = true;
@@ -37,7 +44,22 @@ public sealed class AppConfig
     // 结束进程不可撤销，默认值取得保守：只拦真正失控/泄漏的进程。
     // 游戏、创意软件、IDE 正常占用 2～6 GB，阈值过低会造成误杀。
     public int KillThresholdMB { get; set; } = 8192;          // 单进程工作集超过此值才处理
-    public List<string> ProcessWhitelist { get; set; } = new(); // 用户白名单（进程名，不含 .exe）
+    public List<string> ProcessWhitelist
+    {
+        get => _processWhitelist;
+        set
+        {
+            _processWhitelist = value ?? new List<string>();
+            _whitelistCache = null; // 列表被替换则缓存失效
+        }
+    }
+
+    private List<string> _processWhitelist = new();
+    // 惰性缓存：WhitelistSet 在清理循环里逐进程高频查询，避免每次重建 HashSet
+    private HashSet<string>? _whitelistCache;
+
+    [JsonIgnore]
+    public HashSet<string> WhitelistSet => _whitelistCache ??= new(_processWhitelist, StringComparer.OrdinalIgnoreCase);
 
     // ---------- 行为 ----------
     /// <summary>
@@ -60,9 +82,6 @@ public sealed class AppConfig
     public bool CheckUpdateOnStartup { get; set; } = true;   // 启动时检查更新
     public int MinIntervalSeconds { get; set; } = 60;         // 两次清理最小间隔（防重入/防过度）
 
-    [JsonIgnore]
-    public HashSet<string> WhitelistSet => new(ProcessWhitelist, StringComparer.OrdinalIgnoreCase);
-
     /// <summary>
     /// 钳制所有数值到安全范围，防止手动编辑 config.json 造成失控清理
     /// （如 ThresholdPercent=0 或 MinIntervalSeconds=0 导致每个 Tick 都全量清理）。
@@ -79,5 +98,16 @@ public sealed class AppConfig
             .Where(t => TimeSpan.TryParseExact(t, new[] { @"h\:mm", @"hh\:mm" }, null, out _))
             .DefaultIfEmpty("12:00")
             .ToList();
+
+        // 热键钳制：手改 config.json 可能注入 Win 键位（0x5B/0x5C）、纯修饰键（无实际键位）
+        // 或空组合。Win 键位会注册出抢占系统快捷键的全局热键，其余两种注册无效。
+        // 三者都直接禁用热键。非法键位清单见 HotkeyRules（与 HotkeyWindow 共用，防漂移）。
+        var k = (Keys)HotkeyValue;
+        var keyCode = k & Keys.KeyCode;
+        if (keyCode == 0 || (k & Keys.Modifiers) == Keys.None || HotkeyRules.InvalidKeyCodes.Contains(keyCode))
+        {
+            HotkeyValue = 0;
+            HotkeyEnabled = false;
+        }
     }
 }

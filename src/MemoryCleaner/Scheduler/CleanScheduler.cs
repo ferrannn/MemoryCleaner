@@ -95,7 +95,9 @@ public sealed class CleanScheduler : IDisposable
                 // 全屏程序运行时让路（仅自动触发；CleanNow 不受此限制）
                 if (Config.SkipWhenFullscreen && _isFullscreen()) return;
 
-                fired = _triggers.FirstOrDefault(t => t.ShouldFire(now.LocalDateTime, Config, _snapshot));
+                // 复用本 tick 已取好的快照，避免触发器再调一次 GlobalMemoryStatusEx
+                var provider = new MemorySnapshotProvider(() => snap);
+                fired = _triggers.FirstOrDefault(t => t.ShouldFire(now.LocalDateTime, Config, provider));
             }
             if (fired != null)
                 RunClean(fired.Name);
@@ -108,14 +110,22 @@ public sealed class CleanScheduler : IDisposable
         }
     }
 
-    /// <summary>手动立即清理（受 _disposed 防护，不受 Paused 影响）。</summary>
-    public void CleanNow()
+    /// <summary>
+    /// 手动立即清理（受 _disposed 防护，不受 Paused 影响）。
+    /// 全程在后台线程执行：全量进程枚举 + 系统缓存清理可能耗时 1~3 秒，
+    /// 若在 UI 线程同步跑（菜单点击/双击托盘/热键）会冻结界面，改后台后
+    /// 事件仍经 Cleaned 回投 UI 线程（TrayAppContext 已用 UiInvoker 处理）。
+    /// </summary>
+    public void CleanNow() => _ = CleanNowAsync();
+
+    /// <summary>CleanNow 的可等待版本（测试直接 await，确保断言发生在清理完成后）。</summary>
+    internal Task CleanNowAsync()
     {
         lock (_cleanLock)
         {
-            if (_disposed) return;
+            if (_disposed) return Task.CompletedTask;
         }
-        RunClean("手动");
+        return Task.Run(() => RunClean("手动"));
     }
 
     private static void SafeInvoke(Action a)
@@ -128,7 +138,7 @@ public sealed class CleanScheduler : IDisposable
         // 防重入 + 限频：先检查再消费触发器，避免吞掉已锁存的触发状态
         lock (_cleanLock)
         {
-            if (_isCleaning) return;
+            if (_disposed || _isCleaning) return;
             if ((_timeProvider.GetLocalNow() - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
             _isCleaning = true;
         }
@@ -144,7 +154,7 @@ public sealed class CleanScheduler : IDisposable
                 Whitelist: cfg.WhitelistSet,
                 SystemCacheGentle: cfg.SystemCacheGentle,
                 KillThresholdBytes: cfg.KillThresholdMB * 1024L * 1024L,
-                KillProcesses: true);
+                KillProcesses: cfg.KillActuallyTerminates);
 
             // 统一遍历清理器：开关判断由各清理器的 IsEnabled 负责
             foreach (var cleaner in _cleaners)

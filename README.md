@@ -27,7 +27,7 @@ Windows 用久了内存被各种进程和系统缓存悄悄占满，手动清理
 - ✅ **三种清理方式**（可自由组合）
   - 清空工作集（Working Set）— `EmptyWorkingSet`，安全、最常用
   - 清空系统缓存 / 待机列表（Standby / Modified / 系统工作集）— 需管理员，含**温和模式**
-  - 结束高占用进程 — 默认关闭，开启前需二次确认，强白名单保护
+  - 结束高占用进程 — 默认关闭，开启前需二次确认，强白名单保护；可先选「仅提示不结束」观察波及范围后再启用直接结束
 - ✅ **三种触发方式**（可任意组合）
   - 阈值触发：内存占用超过 X% 自动清理
   - 固定间隔：每隔 N 分钟清理
@@ -125,6 +125,7 @@ dotnet publish src/MemoryCleaner -c Release -r win-x64 --self-contained false \
   "CleanSystemCache": false,        // 清空系统缓存（需管理员）
   "SystemCacheGentle": true,        // 温和模式：只清低优先级缓存，避免卡顿
   "KillHighUsageProcesses": false,  // 结束高占用进程（默认关闭）
+  "KillActuallyTerminates": true,   // true=直接结束；false=仅列出并提示、不真正结束（可先观察再决定开真杀）
 
   "ThresholdEnabled": true,         // 阈值触发
   "ThresholdPercent": 80,

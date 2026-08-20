@@ -184,8 +184,10 @@ internal sealed class TrayAppContext : ApplicationContext
         string freed = s.BytesFreed >= 1024 * 1024
             ? $"{s.BytesFreed / 1024.0 / 1024.0:F0} MB"
             : $"{s.BytesFreed / 1024.0:F0} KB";
+        // 附上累计释放量，让用户直观感受长期效果
+        string total = Format.Bytes(_history.TotalFreed());
         _tray.BalloonTipTitle = $"已清理（{s.Trigger}）";
-        _tray.BalloonTipText = $"释放约 {freed}，触及 {s.WorkingSetTouched} 个进程";
+        _tray.BalloonTipText = $"释放约 {freed}，触及 {s.WorkingSetTouched} 个进程，累计释放约 {total}";
         _tray.ShowBalloonTip(3000);
     }
 

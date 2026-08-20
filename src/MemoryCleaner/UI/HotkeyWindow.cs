@@ -44,6 +44,11 @@ internal sealed class HotkeyWindow : NativeWindow, IDisposable
 
         // 不带修饰键会抢占普通按键，坚决不注册
         if (mods == 0 || vk == 0) return false;
+        // 把 Win 键（LWin/RWin）等非法键位当普通键注册会抢占系统级快捷键，
+        // 正常 UI 不会产出这样的组合，只在手改 config 时可能出现——防御性拒绝。
+        // 非法键位清单与 Config.HotkeyRules 共用（同一份来源，防漂移）。
+        if (MemoryCleaner.Config.HotkeyRules.InvalidKeyCodes.Contains((Keys)vk))
+            return false;
 
         _registered = RegisterHotKey(Handle, HotkeyId, mods | MOD_NOREPEAT, vk);
         return _registered;

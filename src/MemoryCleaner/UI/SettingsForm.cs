@@ -45,6 +45,7 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox chkSystemCache;
     private readonly CheckBox chkCacheGentle;
     private readonly CheckBox chkKill;
+    private readonly CheckBox chkKillWarnOnly; // 「仅提示不结束」子选项
 
     private readonly CheckBox chkThreshold;
     private readonly NumericUpDown numThreshold;
@@ -76,7 +77,11 @@ internal sealed class SettingsForm : Form
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AppIcon.Apply(this);
-        ClientSize = new Size(FormWidth, 720);
+        // 高度按屏幕工作区自适应：1366×768（任务栏后约 728px）的小屏装不下固定 720。
+        // 取 720 与工作区高度减 40 的较小值（留出边距），下限 480 保证不至于小到没法用。
+        var workArea = System.Windows.Forms.Screen.GetWorkingArea(Rectangle.Empty); // 主屏工作区，无 null 风险
+        int windowHeight = Math.Min(720, Math.Max(480, workArea.Height - 40));
+        ClientSize = new Size(FormWidth, windowHeight);
         BackColor = BgPage;
         Font = FTitle;
 
@@ -182,12 +187,20 @@ internal sealed class SettingsForm : Form
             chkCacheGentle.Enabled = chkSystemCache.Enabled && chkSystemCache.Checked;
 
         chkKill = Check("结束高占用进程", config.KillHighUsageProcesses);
-        AddOpt(cardMethod, chkKill, "直接结束内存占用超过阈值的进程。默认关闭；关键系统进程与白名单进程绝不结束。");
+        AddOpt(cardMethod, chkKill, "处理内存占用超过阈值的进程。默认关闭；关键系统进程与白名单进程绝不处理。");
         chkKill.CheckedChanged += (_, _) =>
         {
             if (chkKill.Checked && !ConfirmEnableKill(this))
                 chkKill.Checked = false;
+            if (chkKillWarnOnly != null) chkKillWarnOnly.Enabled = chkKill.Checked; // 子选项在下方才创建，事件回调可能早触发，null 安全
         };
+
+        chkKillWarnOnly = Check("仅提示，不真正结束（推荐先观察）", !config.KillActuallyTerminates);
+        chkKillWarnOnly.Margin = new Padding(20, 0, 0, 2); // 作为上一项的子选项缩进
+        AddOpt(cardMethod, chkKillWarnOnly,
+            "只列出会被结束的进程并提示释放量，不真正结束。先到「高占用进程」列表确认"
+            + "波及范围，再取消此项启用直接结束。");
+        chkKillWarnOnly.Enabled = chkKill.Checked;
         stack.Controls.Add(cardMethod);
 
         // ---------- 卡片：自动清理触发 ----------
@@ -289,6 +302,7 @@ internal sealed class SettingsForm : Form
         _config.CleanSystemCache = chkSystemCache.Checked;
         _config.SystemCacheGentle = chkCacheGentle.Checked;
         _config.KillHighUsageProcesses = chkKill.Checked;
+        _config.KillActuallyTerminates = !chkKillWarnOnly.Checked;
 
         _config.ThresholdEnabled = chkThreshold.Checked;
         _config.ThresholdPercent = (int)numThreshold.Value;

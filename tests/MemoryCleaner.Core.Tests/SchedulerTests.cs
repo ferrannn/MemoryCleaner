@@ -58,18 +58,18 @@ public class SchedulerTests
     // ---------- 限频 ----------
 
     [Fact]
-    public void CleanNow_InvokesCleaner()
+    public async Task CleanNow_InvokesCleaner()
     {
         var cfg = NewConfig();
         var (scheduler, cleaner) = Create(cfg);
 
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
         Assert.Equal(1, cleaner.CallCount);
         scheduler.Dispose();
     }
 
     [Fact]
-    public void CleanNow_WithinMinInterval_SecondCallBlocked()
+    public async Task CleanNow_WithinMinInterval_SecondCallBlocked()
     {
         // 手动清理同样受限频约束（防狂点立即清理）：第一次触发后，
         // MinInterval 内的第二次调用被拦下
@@ -77,8 +77,8 @@ public class SchedulerTests
         cfg.MinIntervalSeconds = 3600;
         var (scheduler, cleaner) = Create(cfg);
 
-        scheduler.CleanNow();
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
+        await scheduler.CleanNowAsync();
         Assert.Equal(1, cleaner.CallCount);
         scheduler.Dispose();
     }
@@ -86,7 +86,7 @@ public class SchedulerTests
     // ---------- 暂停 ----------
 
     [Fact]
-    public void Paused_BlocksTickTriggeredClean()
+    public async Task Paused_BlocksTickTriggeredClean()
     {
         var cfg = NewConfig();
         cfg.IntervalEnabled = true;
@@ -94,7 +94,7 @@ public class SchedulerTests
         var (scheduler, cleaner) = Create(cfg, paused: true);
 
         // 手动清理不受暂停影响
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
         Assert.Equal(1, cleaner.CallCount);
         scheduler.Dispose();
     }
@@ -102,7 +102,7 @@ public class SchedulerTests
     // ---------- 清理器遍历 ----------
 
     [Fact]
-    public void DisabledCleaner_NotInvoked()
+    public async Task DisabledCleaner_NotInvoked()
     {
         var cfg = NewConfig();
         var cleaner = new FakeCleaner { Enabled = false };
@@ -112,12 +112,12 @@ public class SchedulerTests
             isFullscreen: () => false,
             cleaners: new ICleaner[] { cleaner });
 
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
         Assert.Equal(0, cleaner.CallCount);
     }
 
     [Fact]
-    public void UnsupportedCleaner_NotInvoked()
+    public async Task UnsupportedCleaner_NotInvoked()
     {
         var cfg = NewConfig();
         var cleaner = new FakeCleaner { Supported = false };
@@ -127,12 +127,12 @@ public class SchedulerTests
             isFullscreen: () => false,
             cleaners: new ICleaner[] { cleaner });
 
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
         Assert.Equal(0, cleaner.CallCount);
     }
 
     [Fact]
-    public void CleanNow_UsesAllEnabledCleaners()
+    public async Task CleanNow_UsesAllEnabledCleaners()
     {
         var cfg = NewConfig();
         var cleanerA = new FakeCleaner { Name = "A" };
@@ -143,7 +143,7 @@ public class SchedulerTests
             isFullscreen: () => false,
             cleaners: new ICleaner[] { cleanerA, cleanerB });
 
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
         Assert.Equal(1, cleanerA.CallCount);
         Assert.Equal(1, cleanerB.CallCount);
     }
@@ -151,14 +151,14 @@ public class SchedulerTests
     // ---------- Cleaned 事件 ----------
 
     [Fact]
-    public void Cleaned_Event_RaisesWithTriggerName()
+    public async Task Cleaned_Event_RaisesWithTriggerName()
     {
         var cfg = NewConfig();
         var (scheduler, _) = Create(cfg);
         CleanSummary? received = null;
         scheduler.Cleaned += s => received = s;
 
-        scheduler.CleanNow();
+        await scheduler.CleanNowAsync();
         Assert.NotNull(received);
         Assert.Equal("手动", received!.Trigger);
         scheduler.Dispose();

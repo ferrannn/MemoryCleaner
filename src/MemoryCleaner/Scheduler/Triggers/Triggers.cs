@@ -32,11 +32,40 @@ internal sealed class ThresholdTrigger : ICleanTrigger
 {
     public string Name => "阈值触发";
 
+    /// <summary>
+    /// 迟滞区间：触发后内存必须回落到 (阈值 - 此值) 以下才重新武装。
+    /// 否则内存持续高位时（如缓存堆积、后台任务）会每 MinInterval 就无脑重清一次，
+    /// 白白损耗磁盘与电量。留出 5% 的回落余量，让"清完回落"和"真的又涨了"区分开。
+    /// </summary>
+    private const int HysteresisPercent = 5;
+
+    /// <summary>是否允许触发；触发后置 false，回落足够后置回 true。</summary>
+    private bool _armed = true;
+
     public bool ShouldFire(DateTime now, AppConfig cfg, MemorySnapshotProvider snapshot)
     {
         if (!cfg.ThresholdEnabled) return false;
-        return snapshot.Get().LoadPercent >= cfg.ThresholdPercent;
+        uint load = snapshot.Get().LoadPercent;
+
+        if (!_armed)
+        {
+            // 未武装：只有内存明显回落（低于阈值-迟滞）才重新武装，期间不再触发
+            // 重武装线下界钳到 0：即便阈值手改成 <5 也不会出现负比较，逻辑自包含
+            int rearmLine = Math.Max(0, cfg.ThresholdPercent - HysteresisPercent);
+            if (load <= rearmLine)
+                _armed = true;
+            return false;
+        }
+
+        if (load >= cfg.ThresholdPercent)
+        {
+            _armed = false; // 已触发，等待回落
+            return true;
+        }
+        return false;
     }
+
+    public void Reset() => _armed = true;
 }
 
 /// <summary>每日/每周时间点触发。</summary>

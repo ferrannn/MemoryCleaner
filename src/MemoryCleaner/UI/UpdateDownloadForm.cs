@@ -47,7 +47,7 @@ internal sealed class UpdateDownloadForm : Form
 
         var title = new Label
         {
-            Text = $"{versionText}    {FormatBytes(asset.Size)}",
+            Text = $"{versionText}    {Format.Bytes(asset.Size)}",
             Location = new Point(20, 18),
             Size = new Size(420, 22),
             Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold),
@@ -225,9 +225,9 @@ internal sealed class UpdateDownloadForm : Form
             else _bar.Style = ProgressBarStyle.Marquee; // 服务端没给总长度
 
             _status.Text = pct >= 0
-                ? $"{FormatBytes(p.Downloaded)} / {FormatBytes(p.Total)}   ({pct}%)\n"
-                  + $"速度 {FormatBytes((long)p.BytesPerSecond)}/s   剩余约 {Eta(p)}"
-                : $"已下载 {FormatBytes(p.Downloaded)}   速度 {FormatBytes((long)p.BytesPerSecond)}/s";
+                ? $"{Format.Bytes(p.Downloaded)} / {Format.Bytes(p.Total)}   ({pct}%)\n"
+                  + $"速度 {Format.Bytes((long)p.BytesPerSecond)}/s   剩余约 {Eta(p)}"
+                : $"已下载 {Format.Bytes(p.Downloaded)}   速度 {Format.Bytes((long)p.BytesPerSecond)}/s";
         });
 
         // 按钮禁用态已保证此处非 null（见构造函数完整性判断）
@@ -280,14 +280,6 @@ internal sealed class UpdateDownloadForm : Form
         if (secs < 60) return $"{secs:F0} 秒";
         return $"{secs / 60:F0} 分 {secs % 60:F0} 秒";
     }
-
-    private static string FormatBytes(long b) => b switch
-    {
-        >= 1L << 30 => $"{b / (double)(1L << 30):F2} GB",
-        >= 1L << 20 => $"{b / (double)(1L << 20):F1} MB",
-        >= 1L << 10 => $"{b / (double)(1L << 10):F0} KB",
-        _ => $"{b} B",
-    };
 
     private static Button MakeButton(string text, Color bg, Color fg, Point at)
     {
