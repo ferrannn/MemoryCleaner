@@ -106,6 +106,20 @@ internal static class NativeMethods
         public LUID_AND_ATTRIBUTES Privileges;
     }
 
+    // ---------- 进程信息枚举（一次调用拿全部进程工作集，替代逐进程 OpenProcess） ----------
+    internal const int SystemProcessInformation = 5;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct UNICODE_STRING
+    {
+        public ushort Length;
+        public ushort MaximumLength;
+        public IntPtr Buffer;
+    }
+
+    [DllImport("ntdll.dll")]
+    internal static extern int NtQuerySystemInformation(int SystemInformationClass, IntPtr SystemInformation, int SystemInformationLength, out int ReturnLength);
+
     // ---------- 系统缓存 / 待机列表清理 ----------
     // SystemMemoryListInformation = 0x50
     internal enum SYSTEM_INFORMATION_CLASS

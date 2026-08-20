@@ -39,25 +39,32 @@ internal sealed class WorkingSetCleaner : ICleaner
     {
         long beforeAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
         int touched = 0;
+        int failed = 0;   // 真实清理失败（EmptyWorkingSet 返回 false / 异常）
+        int skipped = 0;  // 正常竞态（无权限 / 进程已退出），不计为"失败"
         var whitelist = ctx.Whitelist;
 
-        foreach (var proc in Process.GetProcesses())
+        // 用 ProcessEnumerator 一次拿全量进程（PID+名字），先做保护/白名单过滤，
+        // 只对真正要清理的进程开句柄——避免 Process.GetProcesses() 为所有进程创建对象。
+        foreach (var p in ProcessEnumerator.GetAll())
         {
+            if (p.Pid <= 4) continue; // Idle / System
+            if (CriticalProcesses.Contains(p.Name)) continue;
+            if (whitelist != null && whitelist.Contains(p.Name)) continue;
+
             try
             {
-                if (proc.Id <= 4) continue; // Idle / System
-                string name;
-                try { name = proc.ProcessName; }
-                catch { continue; }
-                if (CriticalProcesses.Contains(name)) continue;
-                if (whitelist != null && whitelist.Contains(name)) continue;
-
-                IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, proc.Id);
-                if (h == IntPtr.Zero) continue;
+                IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, p.Pid);
+                if (h == IntPtr.Zero)
+                {
+                    skipped++; // 无权限/已退出是常态，不是故障
+                    continue;
+                }
                 try
                 {
                     if (EmptyWorkingSet(h))
                         touched++;
+                    else
+                        failed++;
                 }
                 finally
                 {
@@ -66,16 +73,15 @@ internal sealed class WorkingSetCleaner : ICleaner
             }
             catch
             {
-                // 单个进程失败不影响整体（可能已退出 / 受保护）
-            }
-            finally
-            {
-                proc.Dispose();
+                failed++;
             }
         }
 
         long afterAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
         long freed = Math.Max(0, afterAvail - beforeAvail);
+
+        if (failed > 0)
+            RunLog.Write($"清空工作集完成：触及 {touched} 个进程，{failed} 个清理失败，{skipped} 个跳过（无权限/已退出）");
 
         return new CleanResult(touched, freed, Array.Empty<string>());
     }

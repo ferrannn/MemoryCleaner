@@ -7,6 +7,7 @@ namespace MemoryCleaner.Core;
 /// <summary>
 /// 结束内存占用过高的进程。
 /// 默认【仅提示不结束】，需用户显式开启；白名单与系统关键进程绝不结束。
+/// 枚举全部改为 ProcessEnumerator（一次系统调用），仅对要动手的进程才开句柄。
 /// </summary>
 internal sealed class ProcessKiller : ICleaner
 {
@@ -46,34 +47,17 @@ internal sealed class ProcessKiller : ICleaner
     /// <summary>
     /// 枚举所有可读进程的工作集，按占用降序返回前 <paramref name="top"/> 个。
     /// 标注每个进程是否受保护（系统关键）/ 已在白名单。
+    /// 用 ProcessEnumerator 一次系统调用取全量，毫秒级完成，零 OpenProcess。
     /// </summary>
     public static List<ProcessMemInfo> GetTopProcesses(ISet<string> whitelist, int top = 40)
     {
         var list = new List<ProcessMemInfo>();
-        foreach (var proc in Process.GetProcesses())
+        foreach (var p in ProcessEnumerator.GetAll())
         {
-            try
-            {
-                if (proc.Id <= 4) { continue; }
-                string name;
-                try { name = proc.ProcessName; }
-                catch { continue; }
-
-                long ws = GetWorkingSetBytes(proc);
-                if (ws < 0) continue;
-
-                bool isProtected = NeverKill.Contains(name);
-                bool isWhitelisted = whitelist.Contains(name);
-                list.Add(new ProcessMemInfo(proc.Id, name, ws, isProtected, isWhitelisted));
-            }
-            catch
-            {
-                // 单个失败忽略
-            }
-            finally
-            {
-                proc.Dispose();
-            }
+            if (p.WorkingSetBytes <= 0) continue;
+            bool isProtected = NeverKill.Contains(p.Name);
+            bool isWhitelisted = whitelist.Contains(p.Name);
+            list.Add(new ProcessMemInfo(p.Pid, p.Name, p.WorkingSetBytes, isProtected, isWhitelisted));
         }
         return list
             .OrderByDescending(p => p.WorkingSetBytes)
@@ -83,51 +67,64 @@ internal sealed class ProcessKiller : ICleaner
 
     /// <summary>
     /// 找出工作集超过阈值且不在白名单的进程。
+    /// 枚举用 ProcessEnumerator（毫秒级），仅对超过阈值且要动手的进程才开句柄。
     /// </summary>
     /// <param name="ctx">ctx.KillProcesses 为 true 才真正结束，否则仅统计（提示模式）。</param>
     public CleanResult Clean(CleanContext ctx)
     {
         var notes = new List<string>();
         int affected = 0;
+        int failed = 0;   // 真实失败：启动结束动作后抛异常
+        int skipped = 0;  // 正常竞态：已退出 / 读不到工作集，不计为"失败"
         long thresholdBytes = ctx.KillThresholdBytes;
         var whitelist = ctx.Whitelist;
         bool kill = ctx.KillProcesses;
 
-        foreach (var proc in Process.GetProcesses())
+        foreach (var p in ProcessEnumerator.GetAll())
         {
             try
             {
-                if (proc.Id <= 4) continue;
-                string name;
-                try { name = proc.ProcessName; }
-                catch { continue; }
+                if (p.Pid <= 4) continue;
+                if (p.Name.Length == 0) continue; // 读不到名字的进程一律跳过：无法判定白名单/保护，宁可不动
+                if (NeverKill.Contains(p.Name) || whitelist.Contains(p.Name)) continue;
 
-                if (NeverKill.Contains(name) || whitelist.Contains(name)) continue;
-
-                long ws = GetWorkingSetBytes(proc);
-                if (ws < 0 || ws < thresholdBytes) continue;
+                long ws = p.WorkingSetBytes;
+                if (ws < thresholdBytes) continue;
 
                 if (!kill)
                 {
-                    notes.Add($"{name}(PID {proc.Id}) 占用 {ws / 1024 / 1024}MB（提示，未结束）");
+                    notes.Add($"{p.Name}(PID {p.Pid}) 占用 {ws / 1024 / 1024}MB（提示，未结束）");
                     affected++;
                     continue;
                 }
 
-                proc.Kill(entireProcessTree: false);
-                proc.WaitForExit(3000);
-                notes.Add($"已结束 {name}(PID {proc.Id}) 释放约 {ws / 1024 / 1024}MB");
-                affected++;
+                using var proc = Process.GetProcessById(p.Pid);
+                // 杀之前用权威接口复核工作集：枚举快照可能已过期，避免误杀
+                ws = GetWorkingSetBytes(proc);
+                if (ws < 0) { skipped++; continue; } // 进程已退出等竞态，正常
+                if (ws < thresholdBytes) continue; // 已降下来则放它一马
+
+                try
+                {
+                    proc.Kill(entireProcessTree: false);
+                    proc.WaitForExit(3000);
+                    notes.Add($"已结束 {p.Name}(PID {p.Pid}) 释放约 {ws / 1024 / 1024}MB");
+                    affected++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    notes.Add($"{proc.SafeName()} 结束失败: {ex.Message}");
+                }
             }
-            catch (Exception ex)
+            catch
             {
-                notes.Add($"{proc.SafeName()} 结束失败: {ex.Message}");
-            }
-            finally
-            {
-                proc.Dispose();
+                skipped++; // GetProcessById 抛异常 = 进程已在快照间退出，正常竞态
             }
         }
+
+        if (failed > 0 || skipped > 0)
+            RunLog.Write($"进程处理完成：处理/提示 {affected} 个，{failed} 个结束失败，{skipped} 个跳过（已退出/读不到）");
 
         return new CleanResult(affected, 0, notes);
     }
