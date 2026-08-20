@@ -265,8 +265,11 @@ internal sealed class TrayAppContext : ApplicationContext
 
         if (!_config.ShowNotification) return;
 
-        // 节流：60 秒内只弹一次气泡——内存持续高位时可能多次自动清理，避免连弹打扰
-        if (_lastBalloonAt != DateTime.MinValue && (DateTime.Now - _lastBalloonAt).TotalSeconds < 60)
+        // 节流：60 秒内只弹一次气泡——内存持续高位时可能多次自动清理，避免连弹打扰。
+        // 仅对自动触发节流；手动清理（用户主动点的「立即清理」）总是弹，让用户看到结果。
+        bool isManual = s.Trigger == "手动";
+        if (!isManual && _lastBalloonAt != DateTime.MinValue
+            && (DateTime.Now - _lastBalloonAt).TotalSeconds < 60)
             return;
         _lastBalloonAt = DateTime.Now;
 

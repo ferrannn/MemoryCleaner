@@ -197,7 +197,10 @@ public sealed class CleanScheduler : IDisposable
         finally
         {
             lock (_cleanLock) _isCleaning = false;
-            SafeInvoke(() => CleaningFinished?.Invoke());
+            // Dispose 后不再排事件：此时 ExitThreadCore 可能已释放 History/托盘，
+            // 再投递 CleaningFinished 会让回调对已释放对象操作
+            if (!_disposed)
+                SafeInvoke(() => CleaningFinished?.Invoke());
         }
     }
 

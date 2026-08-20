@@ -33,9 +33,10 @@ internal static class StartupManager
             {
                 TryDeleteRegistryValue(); // 迁移：旧的注册表项不再需要
             }
-            else
+            else if (!TrySetRegistryValue(exe))
             {
-                TrySetRegistryValue(exe); // 兜底回退老方案
+                // 双重兜底都失败：任务计划与注册表均写不进（权限/环境异常），必须留痕可排查
+                MemoryCleaner.Core.RunLog.Write($"开机自启设置失败：任务计划与注册表均写入失败（exe={exe}）");
             }
         }
         else
@@ -103,24 +104,43 @@ internal static class StartupManager
         }
     }
 
-    /// <summary>执行 schtasks 并等待退出码。进程/超时异常向上抛（由调用方决定回退）。</summary>
+    /// <summary>
+    /// 执行 schtasks 并等待退出码。进程启动失败返回 -1；超时返回 -2。
+    /// 注意：调用方（TryCreateTask 等）会对 schtasks 失败做注册表兜底，异常不会外溢。
+    /// </summary>
     private static int RunSchTasks(string arguments)
     {
         // 不要 CreateNoWindow=false：schtasks 无窗口；隐藏窗口属性避免一闪
-        using var p = Process.Start(new ProcessStartInfo
+        Process? p;
+        try
         {
-            FileName = "schtasks.exe",
-            Arguments = arguments,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        })!;
-        if (!p.WaitForExit(15000))
-        {
-            p.Kill();
-            return -2; // 超时视为失败
+            p = Process.Start(new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            });
         }
-        return p.ExitCode;
+        catch
+        {
+            return -1; // 启动失败（schtasks 不存在等），由调用方回退注册表
+        }
+        if (p == null) return -1;
+        try
+        {
+            if (!p.WaitForExit(15000))
+            {
+                p.Kill();
+                return -2; // 超时视为失败
+            }
+            return p.ExitCode;
+        }
+        catch
+        {
+            return -1;
+        }
     }
 
     // ---------- 注册表兜底（旧方案） ----------
@@ -138,17 +158,20 @@ internal static class StartupManager
         }
     }
 
-    private static void TrySetRegistryValue(string exe)
+    private static bool TrySetRegistryValue(string exe)
     {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true)
                 ?? Registry.CurrentUser.CreateSubKey(RunKey);
-            key?.SetValue(AppName, $"\"{exe}\"");
+            if (key == null) return false;
+            key.SetValue(AppName, $"\"{exe}\"");
+            return true;
         }
         catch
         {
-            // 无权限等情况忽略
+            // 无权限等情况失败
+            return false;
         }
     }
 

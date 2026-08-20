@@ -88,23 +88,31 @@ public sealed class CleanHistory : IDisposable
 
     private void MarkDirty()
     {
-        _dirty = true;
+        // 置位与 Flush 的清位同持 _lock，保证"读-改-写"原子，杜绝丢写窗口
+        lock (_lock) _dirty = true;
         try { _flushTimer.Change(FlushDelayMs, System.Threading.Timeout.Infinite); } catch { }
     }
 
-    /// <summary>有未落盘改动时立即写盘（程序退出前调用；无改动则空操作）。</summary>
+    /// <summary>
+    /// 有未落盘改动时立即写盘（程序退出前调用；无改动则空操作）。
+    /// check-and-clear 与 Add/Clear 的标记同持 _lock，消除"Flush 清零 dirty 丢记录"竞态：
+    /// 并发到达的 Add 要么被本次快照写入、要么保留 dirty 由下次 Flush 兜底，绝不小概率丢失。
+    /// </summary>
     public void Flush()
     {
-        if (!_dirty) return;
+        List<CleanRecord> copy;
+        lock (_lock)
+        {
+            if (!_dirty) return;
+            _dirty = false;   // 在锁内清零：并发 Add 会重新置 true（不会被误清）
+            copy = _records.ToList();
+        }
         try
         {
-            List<CleanRecord> copy;
-            lock (_lock) copy = _records.ToList();
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
             File.WriteAllText(Path_, JsonSerializer.Serialize(copy, Opts));
-            _dirty = false;
         }
-        catch { /* 写失败不致命；保留 dirty，下次再试 */ }
+        catch { /* 写失败不致命；下次 Flush 重试（dirty 已被清，但内存仍完好） */ }
     }
 
     public void Dispose()

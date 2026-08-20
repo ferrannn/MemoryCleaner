@@ -13,7 +13,8 @@ internal sealed class MemoryDetailPopup : Form
 {
     private const int PopupWidth = 320;
     private const int PopupHeight = 200;
-    private const int ScreenMargin = 8; // 贴边距
+    private const int ScreenMargin = 8;  // 贴边距
+    private const int ContentPadding = 12; // 内容区左右内边距
 
     private readonly Label _content;
     private readonly System.Windows.Forms.Timer _refresh;
@@ -33,7 +34,7 @@ internal sealed class MemoryDetailPopup : Form
         _content = new Label
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(12),
+            Padding = new Padding(ContentPadding),
             Font = new Font("Microsoft YaHei UI", 9f),
             ForeColor = Color.FromArgb(32, 36, 42),
         };
