@@ -11,6 +11,10 @@ namespace MemoryCleaner.UI;
 /// </summary>
 internal sealed class MemoryDetailPopup : Form
 {
+    private const int PopupWidth = 320;
+    private const int PopupHeight = 200;
+    private const int ScreenMargin = 8; // 贴边距
+
     private readonly Label _content;
     private readonly System.Windows.Forms.Timer _refresh;
     private readonly System.Windows.Forms.Timer _autoClose;
@@ -23,8 +27,8 @@ internal sealed class MemoryDetailPopup : Form
         TopMost = true;
         BackColor = Color.White;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(320, 200);
-        Location = ComputeCorner(); // 屏幕右下角，紧贴工作区
+        Size = new Size(PopupWidth, PopupHeight);
+        Location = ComputeCorner(); // 屏幕右下角，紧贴工作区（GetWorkingArea 已排除任务栏，无需二次补偿）
 
         _content = new Label
         {
@@ -93,8 +97,9 @@ internal sealed class MemoryDetailPopup : Form
 
     private static Point ComputeCorner()
     {
+        // 工作区已排除任务栏，直接右下角贴边即可（无需再让任务栏高度）
         var wa = System.Windows.Forms.Screen.GetWorkingArea(Rectangle.Empty);
-        return new Point(wa.Right - 320 - 8, wa.Bottom - 200 - 48); // 给任务栏与托盘让位
+        return new Point(wa.Right - PopupWidth - ScreenMargin, wa.Bottom - PopupHeight - ScreenMargin);
     }
 
     private static string FormatMB(long b)
