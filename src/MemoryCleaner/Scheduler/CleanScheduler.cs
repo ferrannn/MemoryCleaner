@@ -195,10 +195,15 @@ public sealed class CleanScheduler : IDisposable
 
     /// <summary>
     /// 停止调度并短暂等待在途清理完成（避免退出时中断 Kill/清理循环）。
+    /// 幂等：关机回调（SessionWatcher）与正常退出可能都会调用，重复调用安全。
     /// </summary>
     public void Dispose()
     {
-        lock (_cleanLock) _disposed = true;
+        lock (_cleanLock)
+        {
+            if (_disposed) return; // 幂等保护
+            _disposed = true;
+        }
 
         // 停止计时器（ITimer 无带句柄的重载，直接用 Dispose 等待回调返回）
         _timer.Dispose();

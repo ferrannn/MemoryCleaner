@@ -23,6 +23,9 @@ internal sealed class TrayAppContext : ApplicationContext
     private readonly CleanHistory _history;
     private MemorySparkline _sparkline;   // 在 BuildMenu 中创建
     private readonly HotkeyWindow _hotkey;
+    private MemoryDetailPopup? _popup;            // 单击托盘弹出的内存详情浮窗（仅一个实例）
+    private System.Windows.Forms.Timer? _singleClickTimer; // 单击/双击区分用延时
+    private readonly SessionWatcher _session;      // 关机/注销提前收尾
 
     public TrayAppContext()
     {
@@ -51,10 +54,14 @@ internal sealed class TrayAppContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _tray.DoubleClick += (_, _) => _scheduler.CleanNow();
+        _tray.DoubleClick += (_, _) => OnTrayDoubleClick();
+        _tray.MouseUp += OnTrayMouseUp;
 
         // 应用自启配置（注册表可能与配置不一致，以注册表实际为准）
         _config.RunAtStartup = StartupManager.IsEnabled();
+
+        // 关机/注销时提前收尾：停调度器（容忍在途清理 ≤3 秒），避免关机撞上清理
+        _session = new SessionWatcher(() => _scheduler.Dispose());
 
         // 启动时自动检查更新（后台，不阻塞）
         if (_config.CheckUpdateOnStartup)
@@ -128,6 +135,69 @@ internal sealed class TrayAppContext : ApplicationContext
     // ===================== 事件处理（命名方法，全部经 UiInvoker 回 UI 线程） =====================
 
     private void OnHotkeyPressed() => _scheduler.CleanNow();
+
+    /// <summary>双击托盘 = 立即清理；同时取消"单击弹详情"的延时任务（避免双击先弹窗）。</summary>
+    private void OnTrayDoubleClick()
+    {
+        _singleClickTimer?.Stop();
+        _singleClickTimer = null;
+        _scheduler.CleanNow();
+    }
+
+    /// <summary>
+    /// 左键单击松开：延迟 250ms 判定——250ms 内没来第二次（即不是双击）就弹出内存详情浮窗。
+    /// 双击事件会先触发停止本延时，从而保持"双击 = 清理"的既有语义不变。
+    /// WinForms 双击序列是 MouseUp(#1) → DoubleClick → MouseUp(#2)，必须识别第二击：
+    /// 距上次单击 <300ms 的 MouseUp 视作双击的尾巴，不再重新武装单击 timer，
+    /// 否则双击清理后 250ms 仍会把浮窗弹出来。
+    /// </summary>
+    private DateTime _lastSingleClickAt = DateTime.MinValue;
+
+    private void OnTrayMouseUp(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        var now = System.DateTime.Now;
+
+        // 双击的第二击：<300ms 内再来一次单击 = 双击尾巴，不作为单击处理
+        if ((now - _lastSingleClickAt).TotalMilliseconds < 300)
+        {
+            _lastSingleClickAt = DateTime.MinValue; // 重置，避免连续双击误判
+            return;
+        }
+        _lastSingleClickAt = now;
+
+        _singleClickTimer?.Stop();
+        var timer = new System.Windows.Forms.Timer { Interval = 250 };
+        _singleClickTimer = timer;
+        // 用局部捕获 timer，避免字段被后续单击替换后旧回调误关新弹窗
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (ReferenceEquals(_singleClickTimer, timer)) _singleClickTimer = null;
+            ShowMemoryPopup();
+        };
+        timer.Start();
+    }
+
+    /// <summary>弹内存详情浮窗（唯一实例，重复单击先关旧的开新的）。</summary>
+    private void ShowMemoryPopup()
+    {
+        try
+        {
+            if (_popup != null && !_popup.IsDisposed)
+            {
+                _popup.Close();
+                _popup.Dispose();
+            }
+            _popup = new MemoryDetailPopup();
+            _popup.Show(); // 不激活显示
+        }
+        catch (Exception ex)
+        {
+            // 浮窗失败不致命（不影响清理主流程），但按仓库惯例记一条日志便于排查
+            RunLog.Write($"内存详情浮窗打开失败: {ex.Message}");
+        }
+    }
 
     private void OnCacheItemToggled(object? sender, EventArgs e)
     {
@@ -327,6 +397,10 @@ internal sealed class TrayAppContext : ApplicationContext
         // 先停调度器（等待在途回调/清理收尾），再销毁托盘，避免回调访问已释放的 NotifyIcon
         _scheduler.Dispose();
         _hotkey.Dispose(); // 注销热键，否则重启后同一组合键会注册失败
+        _session.Dispose();
+        _singleClickTimer?.Stop();
+        _singleClickTimer?.Dispose();
+        if (_popup != null && !_popup.IsDisposed) _popup.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         base.ExitThreadCore();
