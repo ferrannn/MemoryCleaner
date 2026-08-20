@@ -37,12 +37,15 @@ internal static class IconGenerator
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
 
-            // 占用率 → 渐变配色（绿 → 橙 → 红），加深饱和度保证白字对比度
+            // 占用率 → 蓝调层次（低=浅蓝 → 高=深蓝，与品牌五阶统一）。
+            // 语义仍直观：颜色越深占用越高；白字 + 黑描边保证深浅底都可读。
             (Color Top, Color Bottom) colors = percent switch
             {
-                >= 90 => (Color.FromArgb(239, 68, 68), Color.FromArgb(153, 27, 27)),
-                >= 75 => (Color.FromArgb(251, 146, 60), Color.FromArgb(154, 52, 18)),
-                _ => (Color.FromArgb(34, 197, 94), Color.FromArgb(21, 128, 61)),
+                >= 95 => (Color.FromArgb(0x2A, 0x52, 0xBE), Color.FromArgb(0x1A, 0x30, 0x70)),
+                >= 75 => (Color.FromArgb(0x2A, 0x52, 0xBE), Color.FromArgb(0x58, 0x87, 0xF7)),
+                >= 50 => (Color.FromArgb(0x58, 0x87, 0xF7), Color.FromArgb(0x78, 0xAA, 0xFF)),
+                >= 25 => (Color.FromArgb(0x78, 0xAA, 0xFF), Color.FromArgb(0x9A, 0xCF, 0xFF)),
+                _ => (Color.FromArgb(0x9A, 0xCF, 0xFF), Color.FromArgb(0xBE, 0xF5, 0xFF)),
             };
 
             // 圆角背景（按 DPI 缩放圆角）

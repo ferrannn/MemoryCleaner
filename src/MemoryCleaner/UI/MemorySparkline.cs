@@ -68,8 +68,9 @@ internal sealed class MemorySparkline : Control
             line[i] = new PointF(x, y);
         }
         uint last = pts[^1];
-        var lineColor = last >= 90 ? Color.FromArgb(220, 60, 60)
-                      : last >= 75 ? Color.FromArgb(230, 150, 40)
+        // 蓝调层次（与品牌五阶统一）：高占用用深蓝、中占用用中蓝、常态用主题强调色
+        var lineColor = last >= 90 ? Color.FromArgb(0x2A, 0x52, 0xBE)
+                      : last >= 75 ? Color.FromArgb(0x58, 0x87, 0xF7)
                       : UiTheme.Accent;
         using (var pen = new Pen(lineColor, 1.6f))
             g.DrawLines(pen, line);

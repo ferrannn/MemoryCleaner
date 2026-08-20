@@ -24,7 +24,7 @@ internal sealed class HistoryForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
         Font = new Font("Microsoft YaHei UI", 9f);
-        BackColor = Color.FromArgb(245, 246, 248);
+        BackColor = UiTheme.PageBg;
 
         _summary = new Label
         {

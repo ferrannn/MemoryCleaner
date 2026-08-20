@@ -26,7 +26,7 @@ internal sealed class ProcessListForm : Form
         AppIcon.Apply(this);
         ClientSize = new Size(UiMetrics.WindowWidth, 520);
         Font = new Font("Microsoft YaHei UI", 9f);
-        BackColor = Color.FromArgb(245, 246, 248);
+        BackColor = UiTheme.PageBg;
 
         // 摘要文字较长，单行放不下会被截断，固定分两行显示
         _summary = new Label
