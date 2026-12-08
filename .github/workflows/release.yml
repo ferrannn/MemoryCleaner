@@ -1,0 +1,59 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore & Test
+        run: |
+          dotnet restore MemoryCleaner.sln
+          dotnet test tests/MemoryCleaner.Core.Tests/MemoryCleaner.Core.Tests.csproj -c Release --no-restore
+
+      - name: Publish Single-File Binaries & SHA-256
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+
+          # 自包含单文件 (~68 MB)
+          dotnet publish src/MemoryCleaner -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -o publish-sc
+          Copy-Item publish-sc/MemoryCleaner.exe release-assets/MemoryCleaner.exe
+          powershell -ExecutionPolicy Bypass -File ./tools/make-sha256.ps1 -Path ./release-assets/MemoryCleaner.exe
+
+          # 框架依赖单文件 (~0.4 MB)
+          dotnet publish src/MemoryCleaner -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true -o publish-fd
+          Copy-Item publish-fd/MemoryCleaner.exe release-assets/MemoryCleaner-fd.exe
+          powershell -ExecutionPolicy Bypass -File ./tools/make-sha256.ps1 -Path ./release-assets/MemoryCleaner-fd.exe
+
+          Get-ChildItem release-assets
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag `
+            release-assets/MemoryCleaner.exe `
+            release-assets/MemoryCleaner.exe.sha256 `
+            release-assets/MemoryCleaner-fd.exe `
+            release-assets/MemoryCleaner-fd.exe.sha256 `
+            --title $tag `
+            --generate-notes
