@@ -43,14 +43,14 @@ internal sealed class UpdateDownloadForm : Form
         AppIcon.Apply(this);
         ClientSize = new Size(460, 250);
         BackColor = Color.White;
-        Font = new Font("Microsoft YaHei UI", 9f);
+        Font = UiTheme.FontBody;
 
         var title = new Label
         {
             Text = $"{versionText}    {Format.Bytes(asset.Size)}",
             Location = new Point(20, 18),
             Size = new Size(420, 22),
-            Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold),
+            Font = UiTheme.FontTitle,
         };
         Controls.Add(title);
 
@@ -60,7 +60,7 @@ internal sealed class UpdateDownloadForm : Form
             Location = new Point(20, 52),
             Size = new Size(420, 20),
             ForeColor = Color.FromArgb(120, 128, 138),
-            Font = new Font("Microsoft YaHei UI", 8f),
+            Font = UiTheme.FontSub,
             Name = "lblHint",
         });
 
@@ -69,7 +69,7 @@ internal sealed class UpdateDownloadForm : Form
             DropDownStyle = ComboBoxStyle.DropDownList,
             Location = new Point(20, 74),
             Width = 420,
-            Font = new Font("Microsoft YaHei UI", 9f),
+            Font = UiTheme.FontBody,
         };
         foreach (var m in DownloadMirrors.All) _cmbSource.Items.Add(Describe(m, 0));
         _cmbSource.SelectedIndex = 0;
@@ -90,7 +90,7 @@ internal sealed class UpdateDownloadForm : Form
             Location = new Point(20, 148),
             Size = new Size(420, 40),
             ForeColor = Color.FromArgb(100, 108, 118),
-            Font = new Font("Microsoft YaHei UI", 8.5f),
+            Font = UiTheme.FontSubMid,
             Text = "选择下载源后点「开始下载」。",
         };
         Controls.Add(_status);
@@ -291,7 +291,7 @@ internal sealed class UpdateDownloadForm : Form
             FlatStyle = FlatStyle.Flat,
             BackColor = bg,
             ForeColor = fg,
-            Font = new Font("Microsoft YaHei UI", 9f),
+            Font = UiTheme.FontBody,
         };
         b.FlatAppearance.BorderSize = 0;
         return b;

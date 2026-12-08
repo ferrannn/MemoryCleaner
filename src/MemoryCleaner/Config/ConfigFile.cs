@@ -16,8 +16,17 @@ internal static class ConfigFile
 {
     public static void WriteAtomic(string path, string content)
     {
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, content);
-        File.Move(tmp, path, overwrite: true);
+        // 使用独立随机临时名，避免后台定时器 Flush 与退出 Dispose 并发写盘时撞同一个 .tmp 文件
+        string tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(tmp, content);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 }

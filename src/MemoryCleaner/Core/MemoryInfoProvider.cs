@@ -19,6 +19,9 @@ public readonly record struct MemorySnapshot(
 /// </summary>
 internal static class MemoryInfoProvider
 {
+    // 进程提权状态在生命周期内恒定，缓存一次避免每次清理/菜单刷新重复 P/Invoke
+    private static readonly bool Elevated = IsUserAnAdmin();
+
     public static MemorySnapshot GetSnapshot()
     {
         var status = new MEMORYSTATUSEX { dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf<MEMORYSTATUSEX>() };
@@ -28,5 +31,5 @@ internal static class MemoryInfoProvider
         return new MemorySnapshot(status.dwMemoryLoad, status.ullTotalPhys, status.ullAvailPhys);
     }
 
-    public static bool IsElevated() => IsUserAnAdmin();
+    public static bool IsElevated() => Elevated;
 }

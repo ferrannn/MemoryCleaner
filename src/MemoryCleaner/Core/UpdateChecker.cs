@@ -85,7 +85,9 @@ internal static class UpdateChecker
                 task = Task.FromResult<ReleaseInfo?>(_cachedRelease);
             else
             {
-                task = FetchLatestReleaseCoreAsync(ct);
+                // 共享拉取任务绝不绑定首个调用方的 ct，否则首个调用方取消会连坐其他并发等待者；
+                // 底层单源超时由 ApiAttemptTimeout 兜底，各调用方通过下方 task.WaitAsync(ct) 独立取消。
+                task = FetchLatestReleaseCoreAsync(CancellationToken.None);
                 _inflight = task;
             }
         }

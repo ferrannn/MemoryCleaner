@@ -35,4 +35,23 @@ internal static class ForegroundState
             return false;
         }
     }
+
+    /// <summary>
+    /// 获取当前前台焦点窗口所属进程 PID；取不到返回 0。
+    /// 用于在清空工作集时跳过用户正在交互的窗口进程，减少清理瞬间的软缺页卡顿。
+    /// </summary>
+    public static int GetForegroundProcessId()
+    {
+        try
+        {
+            IntPtr hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return 0;
+            _ = GetWindowThreadProcessId(hwnd, out uint pid);
+            return pid > 4 ? (int)pid : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 }

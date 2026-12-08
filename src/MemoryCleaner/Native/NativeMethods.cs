@@ -187,6 +187,13 @@ internal static class NativeMethods
     [DllImport("shell32.dll")]
     internal static extern bool IsUserAnAdmin();
 
+    // ---------- 前台活动窗口（清理工作集时跳过当前焦点进程，避免打字/看视频瞬间卡顿） ----------
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    internal static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
     // ---------- DPI（Win10 1607+，托盘图标缩放用） ----------
     [DllImport("user32.dll")]
     internal static extern int GetDpiForSystem();

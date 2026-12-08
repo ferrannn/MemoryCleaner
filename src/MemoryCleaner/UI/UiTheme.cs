@@ -56,15 +56,24 @@ internal static class UiTheme
     /// <summary>浅色链接按钮底色（如"查看进程"）—— 浅蓝。</summary>
     public static readonly Color BtnSoftBg = Color.FromArgb(0xDD, 0xEE, 0xFF);
 
-    // ---------- 字体 ----------
+    // ---------- 字体（全应用共享，避免弹窗每次打开 new Font 泄漏 GDI 句柄） ----------
     /// <summary>正文。</summary>
     public static readonly Font FontBody = new("Microsoft YaHei UI", 9f);
+
+    /// <summary>正文加粗（表头等）。</summary>
+    public static readonly Font FontBodyBold = new("Microsoft YaHei UI", 9f, FontStyle.Bold);
+
+    /// <summary>次级说明文字（8.5pt）。</summary>
+    public static readonly Font FontSubMid = new("Microsoft YaHei UI", 8.5f);
 
     /// <summary>说明文字。</summary>
     public static readonly Font FontSub = new("Microsoft YaHei UI", 8f);
 
     /// <summary>卡片标题（加粗）。</summary>
     public static readonly Font FontCardHead = new("Microsoft YaHei UI", 9.5f, FontStyle.Bold);
+
+    /// <summary>窗口内标题（10pt 加粗）。</summary>
+    public static readonly Font FontTitle = new("Microsoft YaHei UI", 10f, FontStyle.Bold);
 
     /// <summary>品牌条大标题。</summary>
     public static readonly Font FontBrandTitle = new("Microsoft YaHei UI", 11f, FontStyle.Bold);

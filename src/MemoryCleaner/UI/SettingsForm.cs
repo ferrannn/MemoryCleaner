@@ -69,7 +69,8 @@ internal sealed class SettingsForm : Form
 
     public SettingsForm(AppConfig config)
     {
-        _config = config;
+        // 编辑独立克隆副本：用户在设置页改完或导入配置后点「取消」，绝不污染运行中的配置实例
+        _config = config.Clone();
 
         Text = "MemoryCleaner 设置";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -77,9 +78,9 @@ internal sealed class SettingsForm : Form
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AppIcon.Apply(this);
-        // 高度按屏幕工作区自适应：1366×768（任务栏后约 728px）的小屏装不下固定 720。
+        // 高度按当前鼠标所在屏幕工作区自适应：1366×768（任务栏后约 728px）的小屏装不下固定 720。
         // 取 720 与工作区高度减 40 的较小值（留出边距），下限 480 保证不至于小到没法用。
-        var workArea = System.Windows.Forms.Screen.GetWorkingArea(Rectangle.Empty); // 主屏工作区，无 null 风险
+        var workArea = System.Windows.Forms.Screen.GetWorkingArea(Cursor.Position);
         int windowHeight = Math.Min(720, Math.Max(480, workArea.Height - 40));
         ClientSize = new Size(FormWidth, windowHeight);
         BackColor = BgPage;
@@ -244,11 +245,24 @@ internal sealed class SettingsForm : Form
             Padding = new Padding(8, 0, 8, 0),
         };
         btnViewProc.FlatAppearance.BorderColor = Accent;
-        btnViewProc.Click += (_, _) => { using var f = new ProcessListForm(_config); f.ShowDialog(this); };
         AddRow(cardProc, Row(btnViewProc));
         AddRow(cardProc, Caption("进程白名单（进程名不含 .exe，逗号分隔；既不清理工作集，也不结束）"));
-        txtWhitelist = new TextBox { Text = string.Join(", ", config.ProcessWhitelist), Width = ContentWidth, Font = FTitle };
+        txtWhitelist = new TextBox { Text = string.Join(", ", _config.ProcessWhitelist), Width = ContentWidth, Font = FTitle };
         AddRow(cardProc, txtWhitelist);
+        btnViewProc.Click += (_, _) =>
+        {
+            // 先把输入框里尚未保存的白名单同步到草稿副本，避免覆盖用户刚手打的条目
+            _config.ProcessWhitelist = txtWhitelist.Text
+                .Split(new[] { ',', '，', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+            _config.Sanitize();
+
+            using var f = new ProcessListForm(_config, saveToDisk: false);
+            f.ShowDialog(this);
+            // 进程列表点「完成」后会更新 _config.ProcessWhitelist，必须同步回文本框，
+            // 否则用户接着点设置页「保存」时会用旧文本把刚勾选的白名单覆盖掉
+            txtWhitelist.Text = string.Join(", ", _config.ProcessWhitelist);
+        };
         stack.Controls.Add(cardProc);
 
         // ---------- 卡片：行为 ----------
@@ -268,7 +282,7 @@ internal sealed class SettingsForm : Form
 
         chkAutoUpdate = Check("启动时自动检查更新", config.CheckUpdateOnStartup);
         AddOpt(cardBehavior, chkAutoUpdate, "程序启动时在后台检查 GitHub 是否有新版本，有则提示一键升级。");
-        chkStartup = Check("开机自启", StartupManager.IsEnabled());
+        chkStartup = Check("开机自启", _config.RunAtStartup);
         AddOpt(cardBehavior, chkStartup, "登录 Windows 后自动在托盘后台运行本程序。");
         chkNotify = Check("清理后显示通知", config.ShowNotification);
         AddOpt(cardBehavior, chkNotify, "每次自动清理完成后，在托盘弹出气泡显示释放了多少内存。");
@@ -378,6 +392,7 @@ internal sealed class SettingsForm : Form
 
         // 统一从控件采集到配置（与 PopulateControls 成对，字段映射只维护这一处）
         CaptureControls(_config, formattedTimes);
+        _config.Sanitize();
 
         // Apply 专属特殊处理（采集无法自行推导的派生状态）：
         // 1. 热键勾选了却没设组合键时自动关掉，避免保存出一个不可能生效的状态

@@ -4,12 +4,15 @@ namespace MemoryCleaner.Core;
 
 /// <summary>
 /// 单次清理的历史记录。
+/// 新增 WorkingSetDrop / StandbyGrowth 与诚实气泡口径对齐，带默认值以无缝兼容旧 history.json。
 /// </summary>
 public sealed record CleanRecord(
     DateTime Time,
     string Trigger,
     long BytesFreed,
-    int ProcessesTouched);
+    int ProcessesTouched,
+    long WorkingSetDrop = 0,
+    long StandbyGrowth = 0);
 
 /// <summary>
 /// 清理历史：环形缓冲保存在内存，附带落盘到数据目录下的 history.json
@@ -80,10 +83,16 @@ public sealed class CleanHistory : IDisposable
         MarkDirty();
     }
 
-    /// <summary>累计释放字节数。</summary>
+    /// <summary>累计可用内存增量（字节）。</summary>
     public long TotalFreed()
     {
         lock (_lock) return _records.Sum(r => r.BytesFreed);
+    }
+
+    /// <summary>累计工作集降幅（字节）。</summary>
+    public long TotalWorkingSetDrop()
+    {
+        lock (_lock) return _records.Sum(r => r.WorkingSetDrop);
     }
 
     private void MarkDirty()

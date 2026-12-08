@@ -18,14 +18,18 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private ToolStripMenuItem _pauseItem;   // 在 BuildMenu 中创建
     private ToolStripMenuItem _cacheItem;   // 在 BuildMenu 中创建
+    private ToolStripMenuItem _startupItem; // 在 BuildMenu 中创建（与设置页同步勾选态）
     private ToolStripMenuItem _cleanNowItem; // 在 BuildMenu 中创建（清理期间变"清理中…"）
     private bool _paused;
+    private bool _updatingMenu; // 同步设置页状态回菜单时抑制 CheckedChanged 递归写盘
+
+    private readonly bool _startupEnabled; // 开机自启状态：只查一次（schtasks.exe 单次 20~60ms）
 
     private readonly CleanHistory _history;
     private MemorySparkline _sparkline;   // 在 BuildMenu 中创建
     private readonly HotkeyWindow _hotkey;
     private MemoryDetailPopup? _popup;            // 单击托盘弹出的内存详情浮窗（仅一个实例）
-    private System.Windows.Forms.Timer? _singleClickTimer; // 单击/双击区分用延时
+    private readonly System.Windows.Forms.Timer _singleClickTimer; // 复用单一 Timer，避免每次单击泄漏组件
     private readonly SessionWatcher _session;      // 关机/注销提前收尾
     private volatile bool _exiting;                 // 退出已开始：在途投递的 UI 回调直接空转，不再碰已释放对象
 
@@ -39,6 +43,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
         _config = ConfigStore.Load();
         _history = CleanHistory.Load();
+        _startupEnabled = StartupManager.IsEnabled(); // 查一次，供 ctor 与菜单共用（见 BuildMenu）
         _scheduler = new CleanScheduler(_config);
         _scheduler.Cleaned += OnCleaned;
         _scheduler.MemoryUpdated += OnMemoryUpdated;
@@ -49,6 +54,13 @@ internal sealed class TrayAppContext : ApplicationContext
         _hotkey = new HotkeyWindow();
         _hotkey.Pressed += OnHotkeyPressed;
         ApplyHotkey(notifyOnFailure: false);
+
+        _singleClickTimer = new System.Windows.Forms.Timer { Interval = 250 };
+        _singleClickTimer.Tick += (_, _) =>
+        {
+            _singleClickTimer.Stop();
+            ShowMemoryPopup();
+        };
 
         var menu = BuildMenu();
 
@@ -63,7 +75,9 @@ internal sealed class TrayAppContext : ApplicationContext
         _tray.MouseUp += OnTrayMouseUp;
 
         // 应用自启配置（注册表可能与配置不一致，以注册表实际为准）
-        _config.RunAtStartup = StartupManager.IsEnabled();
+        // 只查一次：StartupManager.IsEnabled 内部要起 schtasks.exe，实测单次 20~60ms；
+        // 原实现在 ctor 和 BuildMenu 各查一次，等于每次启动白等一个进程的创建时间。
+        _config.RunAtStartup = _startupEnabled;
 
         // 关机/注销时提前收尾：停调度器（容忍在途清理 ≤3 秒），避免关机撞上清理
         _session = new SessionWatcher(() => _scheduler.Dispose());
@@ -107,10 +121,10 @@ internal sealed class TrayAppContext : ApplicationContext
         menu.Items.Add("设置…", null, (_, _) => OpenSettings());
         menu.Items.Add("检查更新…", null, async (_, _) => await CheckForUpdateAsync(manual: true));
 
-        var startupItem = new ToolStripMenuItem("开机自启") { CheckOnClick = true };
-        startupItem.CheckedChanged += OnStartupToggled;
-        startupItem.Checked = StartupManager.IsEnabled();
-        menu.Items.Add(startupItem);
+        _startupItem = new ToolStripMenuItem("开机自启") { CheckOnClick = true };
+        _startupItem.Checked = _startupEnabled;
+        _startupItem.CheckedChanged += OnStartupToggled;
+        menu.Items.Add(_startupItem);
 
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("关于", null, (_, _) => OpenForm(() => new AboutForm()));
@@ -149,14 +163,8 @@ internal sealed class TrayAppContext : ApplicationContext
         _scheduler.CleanNow();
     }
 
-    /// <summary>停止并释放 250ms 单击识别 Timer（消除重复单击/双击/退出路径的句柄泄漏）。</summary>
-    private void StopSingleClickTimer()
-    {
-        if (_singleClickTimer == null) return;
-        _singleClickTimer.Stop();
-        _singleClickTimer.Dispose();
-        _singleClickTimer = null;
-    }
+    /// <summary>停止 250ms 单击识别 Timer。</summary>
+    private void StopSingleClickTimer() => _singleClickTimer.Stop();
 
     /// <summary>
     /// 左键单击松开：延迟 250ms 判定——250ms 内没来第二次（即不是双击）就弹出内存详情浮窗。
@@ -180,17 +188,8 @@ internal sealed class TrayAppContext : ApplicationContext
         }
         _lastSingleClickAt = now;
 
-        StopSingleClickTimer(); // 旧 Timer 停止 + 释放
-        var timer = new System.Windows.Forms.Timer { Interval = 250 };
-        _singleClickTimer = timer;
-        // 用局部捕获 timer，避免字段被后续单击替换后旧回调误关新弹窗
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            if (ReferenceEquals(_singleClickTimer, timer)) _singleClickTimer = null;
-            ShowMemoryPopup();
-        };
-        timer.Start();
+        _singleClickTimer.Stop();
+        _singleClickTimer.Start();
     }
 
     /// <summary>弹内存详情浮窗（唯一实例，重复单击先关旧的开新的）。</summary>
@@ -215,8 +214,10 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void OnCacheItemToggled(object? sender, EventArgs e)
     {
+        if (_updatingMenu) return;
         _config.CleanSystemCache = _cacheItem.Checked && MemoryInfoProvider.IsElevated();
-        _cacheItem.Checked = _config.CleanSystemCache;
+        _updatingMenu = true;
+        try { _cacheItem.Checked = _config.CleanSystemCache; } finally { _updatingMenu = false; }
         SaveAndApply();
     }
 
@@ -229,6 +230,7 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void OnStartupToggled(object? sender, EventArgs e)
     {
+        if (_updatingMenu) return;
         var item = (ToolStripMenuItem)sender!;
         _config.RunAtStartup = item.Checked;
         StartupManager.Set(item.Checked);
@@ -272,7 +274,7 @@ internal sealed class TrayAppContext : ApplicationContext
     private void HandleCleaned(CleanSummary s)
     {
         if (_exiting) return; // 退出中：不再写已 Dispose 的 _history
-        _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.ProcessesTouched));
+        _history.Add(new CleanRecord(DateTime.Now, s.Trigger, s.BytesFreed, s.ProcessesTouched, s.WorkingSetDrop, s.StandbyGrowth));
 
         if (!_config.ShowNotification) return;
 
@@ -284,13 +286,12 @@ internal sealed class TrayAppContext : ApplicationContext
             return;
         _lastBalloonAt = DateTime.Now;
 
-        string freed = s.BytesFreed >= 1024 * 1024
-            ? $"{s.BytesFreed / 1024.0 / 1024.0:F0} MB"
-            : $"{s.BytesFreed / 1024.0:F0} KB";
-        // 附上累计释放量，让用户直观感受长期效果
-        string total = Format.Bytes(_history.TotalFreed());
+        // 诚实口径：清工作集不是造内存，而是把工作集页写进 pagefile、落到 standby。
+        // 只报"释放 X MB"会让用户以为凭空多出内存（实测可用 +819 MB 来自 Σ工作集 −2167 MB）。
+        string wsDrop = Format.Bytes(s.WorkingSetDrop);
+        string standbyGrowth = Format.Bytes(s.StandbyGrowth);
         _tray.BalloonTipTitle = $"已清理（{s.Trigger}）";
-        _tray.BalloonTipText = $"释放约 {freed}，触及 {s.ProcessesTouched} 个进程，累计释放约 {total}";
+        _tray.BalloonTipText = $"工作集 −{wsDrop}，其中 {standbyGrowth} 转入待机缓存（仍算可用）；触及 {s.ProcessesTouched} 个进程";
         _tray.ShowBalloonTip(3000);
     }
 
@@ -302,7 +303,23 @@ internal sealed class TrayAppContext : ApplicationContext
         if (form.ShowDialog() == DialogResult.OK)
         {
             _config = form.Result;
+            SyncMenuFromConfig();
             SaveAndApply();
+        }
+    }
+
+    /// <summary>设置页保存后把变更同步回托盘右键菜单（缓存清理、开机自启勾选态）。</summary>
+    private void SyncMenuFromConfig()
+    {
+        _updatingMenu = true;
+        try
+        {
+            _cacheItem.Checked = _config.CleanSystemCache && MemoryInfoProvider.IsElevated();
+            _startupItem.Checked = _config.RunAtStartup;
+        }
+        finally
+        {
+            _updatingMenu = false;
         }
     }
 
@@ -437,8 +454,8 @@ internal sealed class TrayAppContext : ApplicationContext
         _history.Dispose(); // 落盘未写入的历史 + 释放延迟写定时器
         _hotkey.Dispose(); // 注销热键，否则重启后同一组合键会注册失败
         _session.Dispose();
-        _singleClickTimer?.Stop();
-        _singleClickTimer?.Dispose();
+        _singleClickTimer.Stop();
+        _singleClickTimer.Dispose();
         if (_popup != null && !_popup.IsDisposed) _popup.Dispose();
         _tray.Visible = false;
         _tray.Dispose();

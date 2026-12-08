@@ -128,18 +128,21 @@ internal static class StartupManager
             return -1; // 启动失败（schtasks 不存在等），由调用方回退注册表
         }
         if (p == null) return -1;
-        try
+        using (p)
         {
-            if (!p.WaitForExit(15000))
+            try
             {
-                p.Kill();
-                return -2; // 超时视为失败
+                if (!p.WaitForExit(15000))
+                {
+                    p.Kill();
+                    return -2; // 超时视为失败
+                }
+                return p.ExitCode;
             }
-            return p.ExitCode;
-        }
-        catch
-        {
-            return -1;
+            catch
+            {
+                return -1;
+            }
         }
     }
 

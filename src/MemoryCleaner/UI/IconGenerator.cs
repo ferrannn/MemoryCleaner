@@ -75,22 +75,26 @@ internal static class IconGenerator
 
             // 1px 描边（4 方向偏移，按 DPI 缩放），再叠白字 → 深浅托盘都清晰
             int outline = Math.Max(1, (int)Math.Round(scale));
-            using (var outlineBrush = new SolidBrush(Color.FromArgb(200, 0, 0, 0)))
+            var outlineColor = Color.FromArgb(200, 0, 0, 0);
+            foreach (var (dx, dy) in new[] { (-outline, 0), (outline, 0), (0, -outline), (0, outline) })
             {
-                foreach (var (dx, dy) in new[] { (-outline, 0), (outline, 0), (0, -outline), (0, outline) })
-                {
-                    TextRenderer.DrawText(g, text, font,
-                        new Rectangle(bounds.X + dx, bounds.Y + dy, bounds.Width, bounds.Height),
-                        Color.FromArgb(200, 0, 0, 0), flags);
-                }
+                TextRenderer.DrawText(g, text, font,
+                    new Rectangle(bounds.X + dx, bounds.Y + dy, bounds.Width, bounds.Height),
+                    outlineColor, flags);
             }
             TextRenderer.DrawText(g, text, font, bounds, Color.White, flags);
         }
         IntPtr hIcon = bmp.GetHicon();
-        // Clone 出独立图标后销毁原生句柄，避免 GDI 句柄泄漏
-        var icon = (Icon)Icon.FromHandle(hIcon).Clone();
-        DestroyIcon(hIcon);
-        return icon;
+        try
+        {
+            // Clone 出独立图标后销毁原生句柄，避免 GDI 句柄泄漏
+            using var tmp = Icon.FromHandle(hIcon);
+            return (Icon)tmp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(hIcon);
+        }
     }
 
     /// <summary>圆角矩形路径（四角统一圆角半径）。</summary>

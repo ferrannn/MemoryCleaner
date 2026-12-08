@@ -24,10 +24,11 @@ public class ProcessEnumeratorTests
         var all = ProcessEnumerator.GetAll();
         int selfPid = Environment.ProcessId;
 
-        var self = all.FirstOrDefault(p => p.Pid == selfPid);
+        var self = Assert.Single(all, p => p.Pid == selfPid);
 
-        Assert.NotNull(self);
         Assert.False(string.IsNullOrEmpty(self.Name));
+        Assert.False(self.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase),
+            $"进程名不应保留 .exe 后缀: {self.Name}");
         Assert.True(self.WorkingSetBytes > 0, "当前进程的工作集应大于 0");
     }
 
@@ -52,16 +53,61 @@ public class ProcessEnumeratorTests
         // 拦不住布局漂移后"看似合理"的错误读数。
         var all = ProcessEnumerator.GetAll();
         int selfPid = Environment.ProcessId;
-        var self = all.FirstOrDefault(p => p.Pid == selfPid);
-        Assert.NotNull(self);
+        var self = Assert.Single(all, p => p.Pid == selfPid);
 
         using var proc = System.Diagnostics.Process.GetProcessById(selfPid);
         long truthBytes = proc.WorkingSet64;
+
+        // 进程名也与 Process.ProcessName 对齐（不含 .exe）
+        Assert.Equal(proc.ProcessName, self.Name, ignoreCase: true);
 
         // 枚举与权威读取存在毫秒级时间差，工作集可能微变；用 15% 相对容差
         long delta = Math.Abs(self.WorkingSetBytes - truthBytes);
         bool withinTolerance = delta <= Math.Max(1, truthBytes / 15 + 1024 * 1024);
         Assert.True(withinTolerance,
             $"枚举工作集 {self.WorkingSetBytes} 与权威值 {truthBytes} 偏差 {delta} 超出容差（偏移可能已漂移）");
+    }
+
+    [Fact]
+    public void GetAll_ProtectsRealCriticalWindowsProcesses()
+    {
+        // 回归测试：此前 ImageName 带 .exe 而 CriticalProcesses 不带 .exe，
+        // 导致 svchost/csrss/dwm/explorer 全部逃过保护名单。
+        var all = ProcessEnumerator.GetAll();
+
+        Assert.DoesNotContain(all, p => p.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(all, p => ProcessFilter.IsSkipped(p.Name, ProcessProtection.CriticalProcesses, null));
+    }
+
+    [Fact]
+    public async Task GetAll_ConcurrentCalls_AreThreadSafe()
+    {
+        int selfPid = Environment.ProcessId;
+        var tasks = Enumerable.Range(0, 6)
+            .Select(_ => Task.Run(ProcessEnumerator.GetAll))
+            .ToArray();
+
+        var results = await Task.WhenAll(tasks);
+
+        foreach (var list in results)
+        {
+            Assert.NotEmpty(list);
+            Assert.Contains(list, p => p.Pid == selfPid);
+        }
+    }
+
+    [Fact]
+    public void MemoryListsReader_TryRead_ReturnsReasonableValues()
+    {
+        if (IntPtr.Size != 8) return;
+
+        bool ok = MemoryListsReader.TryRead(out var lists);
+
+        Assert.True(ok);
+        Assert.True(lists.ZeroBytes >= 0);
+        Assert.True(lists.FreeBytes >= 0);
+        Assert.True(lists.ModifiedBytes >= 0);
+        Assert.True(lists.StandbyBytes >= 0);
+        Assert.True(lists.TotalBytes > 0);
     }
 }

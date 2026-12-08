@@ -17,6 +17,7 @@ public class SchedulerTests
         public int CallCount;
         public bool Enabled = true;
         public bool Supported = true;
+        public CleanContext? LastContext;
 
         public bool IsEnabled(AppConfig cfg) => Enabled;
         public bool IsSupported => Supported;
@@ -24,6 +25,7 @@ public class SchedulerTests
         public CleanResult Clean(CleanContext ctx)
         {
             CallCount++;
+            LastContext = ctx;
             return new CleanResult(1, 1024, new[] { "fake" });
         }
     }
@@ -69,18 +71,49 @@ public class SchedulerTests
     }
 
     [Fact]
-    public async Task CleanNow_WithinMinInterval_SecondCallBlocked()
+    public async Task CleanNow_WithinMinInterval_StillRuns()
     {
-        // 手动清理同样受限频约束（防狂点立即清理）：第一次触发后，
-        // MinInterval 内的第二次调用被拦下
+        // 手动「立即清理」不受自动限频 MinIntervalSeconds 阻断（避免用户刚清理完再手动点时静默无反应）
         var cfg = NewConfig();
         cfg.MinIntervalSeconds = 3600;
         var (scheduler, cleaner) = Create(cfg);
 
         await scheduler.CleanNowAsync();
         await scheduler.CleanNowAsync();
-        Assert.Equal(1, cleaner.CallCount);
+        Assert.Equal(2, cleaner.CallCount);
+        Assert.NotNull(cleaner.LastContext?.ProcessesSnapshot);
         scheduler.Dispose();
+    }
+
+    [Fact]
+    public void AutoTrigger_WithinMinInterval_SecondCallBlocked()
+    {
+        // 自动触发受 MinIntervalSeconds 限频保护：冷却期内再次 Tick 不应触发第二次清理
+        var cfg = NewConfig();
+        cfg.IntervalEnabled = true;
+        cfg.IntervalMinutes = 1;
+        cfg.MinIntervalSeconds = 300;
+        var clock = new FakeTimeProvider();
+        var cleaner = new FakeCleaner();
+        using var scheduler = new CleanScheduler(
+            cfg,
+            timeProvider: clock,
+            isFullscreen: () => false,
+            cleaners: new ICleaner[] { cleaner },
+            snapshot: new MemorySnapshotProvider(() => new MemorySnapshot(50, 100, 50)));
+
+        scheduler.RunTickForTest(); // 首次登记基线
+        clock.Advance(TimeSpan.FromMinutes(2));
+        scheduler.RunTickForTest(); // 第一次触发
+        Assert.Equal(1, cleaner.CallCount);
+
+        clock.Advance(TimeSpan.FromMinutes(2)); // 距上次仅 120s < 300s
+        scheduler.RunTickForTest();
+        Assert.Equal(1, cleaner.CallCount);
+
+        clock.Advance(TimeSpan.FromMinutes(4)); // 距上次已 360s >= 300s
+        scheduler.RunTickForTest();
+        Assert.Equal(2, cleaner.CallCount);
     }
 
     // ---------- 暂停 ----------

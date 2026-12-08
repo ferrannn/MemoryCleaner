@@ -23,7 +23,7 @@ internal sealed class HistoryForm : Form
         ClientSize = new Size(UiMetrics.WindowWidth, 460);
         MinimizeBox = false;
         MaximizeBox = false;
-        Font = new Font("Microsoft YaHei UI", 9f);
+        Font = UiTheme.FontBody;
         BackColor = UiTheme.PageBg;
 
         _summary = new Label
@@ -81,13 +81,14 @@ internal sealed class HistoryForm : Form
             {
                 BackColor = Color.FromArgb(245, 246, 248),
                 ForeColor = Color.FromArgb(60, 60, 60),
-                Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
+                Font = UiTheme.FontBodyBold,
             },
         };
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "时间", FillWeight = 32 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "触发方式", FillWeight = 26 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "释放", FillWeight = 22 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "触及进程", FillWeight = 20 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "时间", FillWeight = 26 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "触发方式", FillWeight = 18 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "工作集降幅", FillWeight = 20 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "可用增量", FillWeight = 20 });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "触及进程", FillWeight = 16 });
 
         Controls.Add(_grid);
         Controls.Add(topBar);
@@ -102,10 +103,14 @@ internal sealed class HistoryForm : Form
         var snapshot = _history.Snapshot(); // 只取一次快照（内部全量复制，取两次纯浪费）
         foreach (var r in snapshot)
         {
-            string freed = Format.Bytes(r.BytesFreed);
-            _grid.Rows.Add(r.Time.ToString("MM-dd HH:mm:ss"), r.Trigger, freed, r.ProcessesTouched);
+            string wsDrop = r.WorkingSetDrop > 0 ? $"−{Format.Bytes(r.WorkingSetDrop)}" : "—";
+            string availGain = Format.Bytes(r.BytesFreed);
+            _grid.Rows.Add(r.Time.ToString("MM-dd HH:mm:ss"), r.Trigger, wsDrop, availGain, r.ProcessesTouched);
         }
-        var total = _history.TotalFreed();
-        _summary.Text = $"共 {snapshot.Count} 次清理，累计释放约 {Format.Bytes(total)}";
+        var totalWs = _history.TotalWorkingSetDrop();
+        var totalAvail = _history.TotalFreed();
+        _summary.Text = totalWs > 0
+            ? $"共 {snapshot.Count} 次清理，工作集累计 −{Format.Bytes(totalWs)}，可用内存累计 +{Format.Bytes(totalAvail)}"
+            : $"共 {snapshot.Count} 次清理，可用内存累计 +{Format.Bytes(totalAvail)}";
     }
 }

@@ -12,20 +12,25 @@ internal sealed class ProcessListForm : Form
     private static readonly Color Accent = UiTheme.Accent;
 
     private readonly AppConfig _config;
+    private readonly bool _saveToDisk;
     private readonly DataGridView _grid;
     private readonly Label _summary;
     private readonly HashSet<string> _whitelist;
+    private bool _syncingRows;
 
-    public ProcessListForm(AppConfig config)
+    public ProcessListForm(AppConfig config, bool saveToDisk = true)
     {
         _config = config;
-        _whitelist = new HashSet<string>(config.ProcessWhitelist, StringComparer.OrdinalIgnoreCase);
+        _saveToDisk = saveToDisk;
+        _whitelist = new HashSet<string>(
+            config.ProcessWhitelist.Select(ProcessFilter.NormalizeName).Where(static n => n.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
 
         Text = "高占用进程";
         StartPosition = FormStartPosition.CenterScreen;
         AppIcon.Apply(this);
         ClientSize = new Size(UiMetrics.WindowWidth, 520);
-        Font = new Font("Microsoft YaHei UI", 9f);
+        Font = UiTheme.FontBody;
         BackColor = UiTheme.PageBg;
 
         // 摘要文字较长，单行放不下会被截断，固定分两行显示
@@ -55,7 +60,7 @@ internal sealed class ProcessListForm : Form
             {
                 BackColor = Accent,
                 ForeColor = Color.White,
-                Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
+                Font = UiTheme.FontBodyBold,
             },
         };
         Controls.Add(_grid);
@@ -71,11 +76,30 @@ internal sealed class ProcessListForm : Form
 
         _grid.CellValueChanged += (_, e) =>
         {
-            if (e.RowIndex < 0 || e.ColumnIndex != 0) return;
-            var name = (string)_grid.Rows[e.RowIndex].Cells[1].Value;
+            if (_syncingRows || e.RowIndex < 0 || e.ColumnIndex != 0) return;
+            var name = ProcessFilter.NormalizeName(_grid.Rows[e.RowIndex].Cells[1].Value as string);
+            if (name.Length == 0) return;
             bool inWhitelist = (bool)(_grid.Rows[e.RowIndex].Cells[0].Value ?? false);
             if (inWhitelist) _whitelist.Add(name); else _whitelist.Remove(name);
-            _grid.Rows[e.RowIndex].Cells[4].Value = StateText(name);
+
+            // 同名多实例进程（如多个 chrome）联动同步勾选态与状态列
+            _syncingRows = true;
+            try
+            {
+                string state = StateText(name);
+                foreach (DataGridViewRow row in _grid.Rows)
+                {
+                    if (string.Equals(row.Cells[1].Value as string, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        row.Cells[0].Value = inWhitelist;
+                        row.Cells[4].Value = state;
+                    }
+                }
+            }
+            finally
+            {
+                _syncingRows = false;
+            }
         };
         // 让 CheckBox 单击即提交
         _grid.CurrentCellDirtyStateChanged += (_, _) =>
@@ -145,8 +169,9 @@ internal sealed class ProcessListForm : Form
 
     private void SaveWhitelist()
     {
-        _config.ProcessWhitelist = _whitelist.OrderBy(x => x).ToList();
-        ConfigStore.Save(_config);
+        _config.ProcessWhitelist = _whitelist.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        if (_saveToDisk)
+            ConfigStore.Save(_config);
     }
 
     private static Button FlatButton(string text, Color bg, Color fg)

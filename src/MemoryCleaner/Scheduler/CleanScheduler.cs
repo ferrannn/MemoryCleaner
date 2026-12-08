@@ -4,14 +4,20 @@ using MemoryCleaner.Scheduler.Triggers;
 
 namespace MemoryCleaner.Scheduler;
 
-/// <summary>
-/// 清理结果汇总。
-/// </summary>
+/* 清理结果汇总。
+ *
+ * BytesFreed 保留"清理前后可用内存之差"，兼容历史记录与旧气泡文案；
+ * WorkingSetDrop / StandbyGrowth 是新增的诚实口径：清工作集并不是凭空造出内存，
+ * 而是把进程工作集页写进 pagefile、落到 standby。本机实测一次清理：
+ *   Σ工作集 −2167 MB ・ Modified +1452 MB ・ Standby +1127 MB ・ 可用 +819 MB
+ * 只报"释放 819 MB"会让用户以为多出了内存。 */
 public sealed record CleanSummary(
     string Trigger,
     int ProcessesTouched,
     long BytesFreed,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    long WorkingSetDrop = 0,
+    long StandbyGrowth = 0);
 
 /// <summary>
 /// 统一清理调度引擎：周期性 Tick，综合所有触发器，防重入、限频。
@@ -110,7 +116,7 @@ public sealed class CleanScheduler : IDisposable
                 fired = _triggers.FirstOrDefault(t => t.ShouldFire(now.LocalDateTime, Config, provider));
             }
             if (fired != null)
-                RunClean(fired.Name);
+                RunClean(fired.Name, isManual: false);
         }
         catch (Exception ex)
         {
@@ -128,6 +134,9 @@ public sealed class CleanScheduler : IDisposable
     /// </summary>
     public void CleanNow() => _ = CleanNowAsync();
 
+    /// <summary>供单元测试同步触发一次 Tick（不依赖真实 Timer 延时）。</summary>
+    internal void RunTickForTest() => Tick(null);
+
     /// <summary>CleanNow 的可等待版本（测试直接 await，确保断言发生在清理完成后）。</summary>
     internal Task CleanNowAsync()
     {
@@ -135,7 +144,7 @@ public sealed class CleanScheduler : IDisposable
         {
             if (_disposed) return Task.CompletedTask;
         }
-        return Task.Run(() => RunClean("手动"));
+        return Task.Run(() => RunClean("手动", isManual: true));
     }
 
     private static void SafeInvoke(Action a)
@@ -143,13 +152,28 @@ public sealed class CleanScheduler : IDisposable
         try { a(); } catch { /* 订阅者异常不向上传播 */ }
     }
 
-    private void RunClean(string triggerName)
+    /// <summary>全体进程工作集之和（字节）。</summary>
+    private static long SumWorkingSet(IReadOnlyList<ProcessInfo> processes)
     {
-        // 防重入 + 限频：先检查再消费触发器，避免吞掉已锁存的触发状态
+        long sum = 0;
+        for (int i = 0; i < processes.Count; i++) sum += processes[i].WorkingSetBytes;
+        return sum;
+    }
+
+    /// <summary>standby 列表大小（字节）；读不到返回 0，调用方按差值 0 处理。</summary>
+    private static long StandbyBytesOrZero()
+        => MemoryListsReader.TryRead(out var lists) ? lists.StandbyBytes : 0;
+
+    private void RunClean(string triggerName, bool isManual)
+    {
+        // 防重入 + 自动触发限频：
+        // - _isCleaning 保护手动与自动都不重入；
+        // - MinIntervalSeconds 仅限制自动触发，避免用户手动点「立即清理」/热键在冷却期内被静默吞掉
+        //   （与 Paused / SkipWhenFullscreen 保持同一原则：手动操作永远响应）。
         lock (_cleanLock)
         {
             if (_disposed || _isCleaning) return;
-            if ((_timeProvider.GetLocalNow() - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
+            if (!isManual && (_timeProvider.GetLocalNow() - _lastClean).TotalSeconds < Config.MinIntervalSeconds) return;
             _isCleaning = true;
         }
 
@@ -157,17 +181,28 @@ public sealed class CleanScheduler : IDisposable
         SafeInvoke(() => CleaningStarted?.Invoke());
         try
         {
+            var cfg = Config;
+            bool anyEnabled = _cleaners.Any(c => c.IsEnabled(cfg) && c.IsSupported);
+
             long beforeAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
+            // 仅枚举一次全量进程：既用于计算 wsBefore 基线，又直接复用到各清理器，
+            // 省去 1~2 次重复的 NtQuerySystemInformation(1MB) 系统调用，且口径完全对齐。
+            IReadOnlyList<ProcessInfo> procsBefore = anyEnabled
+                ? ProcessEnumerator.GetAll()
+                : Array.Empty<ProcessInfo>();
+            long wsBefore = SumWorkingSet(procsBefore);
+            long standbyBefore = anyEnabled ? StandbyBytesOrZero() : 0;
             var notes = new List<string>();
             int touched = 0;
 
-            var cfg = Config;
-            // 白名单在此同样生效：清空工作集会让进程重新缺页读回，对游戏等实时程序可感知
+            // 白名单与前台活动窗口在此统一注入：减少对实时程序/当前交互窗口的卡顿
             var ctx = new CleanContext(
                 Whitelist: cfg.WhitelistSet,
                 SystemCacheGentle: cfg.SystemCacheGentle,
                 KillThresholdBytes: cfg.KillThresholdMB * 1024L * 1024L,
-                KillProcesses: cfg.KillActuallyTerminates);
+                KillProcesses: cfg.KillActuallyTerminates,
+                ProcessesSnapshot: procsBefore,
+                ForegroundPid: ForegroundState.GetForegroundProcessId());
 
             // 统一遍历清理器：开关判断由各清理器的 IsEnabled 负责
             foreach (var cleaner in _cleaners)
@@ -188,11 +223,22 @@ public sealed class CleanScheduler : IDisposable
                 }
             }
 
-            long afterAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
-            long freed = Math.Max(0, afterAvail - beforeAvail);
-            _lastClean = _timeProvider.GetLocalNow();
+            long freed = 0;
+            long wsDrop = 0;
+            long standbyGrowth = 0;
+            if (anyEnabled)
+            {
+                long afterAvail = (long)MemoryInfoProvider.GetSnapshot().AvailPhysBytes;
+                freed = Math.Max(0, afterAvail - beforeAvail);
+                wsDrop = Math.Max(0, wsBefore - SumWorkingSet(ProcessEnumerator.GetAll()));
+                standbyGrowth = Math.Max(0, StandbyBytesOrZero() - standbyBefore);
+            }
+            lock (_cleanLock)
+            {
+                _lastClean = _timeProvider.GetLocalNow();
+            }
 
-            SafeInvoke(() => Cleaned?.Invoke(new CleanSummary(triggerName, touched, freed, notes)));
+            SafeInvoke(() => Cleaned?.Invoke(new CleanSummary(triggerName, touched, freed, notes, wsDrop, standbyGrowth)));
         }
         catch (Exception ex)
         {

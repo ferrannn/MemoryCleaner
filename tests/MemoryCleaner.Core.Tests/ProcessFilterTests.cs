@@ -25,13 +25,27 @@ public class ProcessFilterTests
     {
         Assert.True(ProcessFilter.IsSkipped("explorer", NeverKill, Whitelist));
         Assert.True(ProcessFilter.IsSkipped("CSRSS", NeverKill, Whitelist)); // 大小写不敏感
+        Assert.True(ProcessFilter.IsSkipped("explorer.exe", NeverKill, Whitelist)); // 带 .exe 后缀同样命中保护
+        Assert.True(ProcessFilter.IsSkipped("CSRSS.EXE", NeverKill, Whitelist));
     }
 
     [Fact]
     public void IsSkipped_WhitelistMatch_ReturnsTrue()
     {
         Assert.True(ProcessFilter.IsSkipped("game", NeverKill, Whitelist));
+        Assert.True(ProcessFilter.IsSkipped("game.exe", NeverKill, Whitelist));
         Assert.True(ProcessFilter.IsSkipped("编辑 器".Replace(" ", ""), NeverKill, Whitelist)); // 中文进程名
+    }
+
+    [Theory]
+    [InlineData("explorer.exe", "explorer")]
+    [InlineData(" CHROME.EXE ", "CHROME")]
+    [InlineData("Memory Compression", "Memory Compression")]
+    [InlineData("", "")]
+    [InlineData("   ", "")]
+    public void NormalizeName_StripsExeAndWhitespace(string input, string expected)
+    {
+        Assert.Equal(expected, ProcessFilter.NormalizeName(input));
     }
 
     [Fact]

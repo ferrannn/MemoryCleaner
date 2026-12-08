@@ -85,4 +85,43 @@ public class ConfigSanitizeTests
         Assert.Equal(10, cfg.MinIntervalSeconds);
         Assert.Equal(256, cfg.KillThresholdMB);
     }
+
+    [Fact]
+    public void Sanitize_Whitelist_StripsExeAndDeduplicates()
+    {
+        var cfg = new AppConfig
+        {
+            ProcessWhitelist = new List<string> { "chrome.exe", "CHROME", " code.EXE ", "", "  " },
+        };
+
+        cfg.Sanitize();
+
+        Assert.Equal(2, cfg.ProcessWhitelist.Count);
+        Assert.Contains("chrome", cfg.WhitelistSet);
+        Assert.Contains("code", cfg.WhitelistSet);
+        Assert.DoesNotContain("chrome.exe", cfg.ProcessWhitelist);
+    }
+
+    [Fact]
+    public void Clone_ProducesIndependentDeepCopy()
+    {
+        var original = new AppConfig
+        {
+            ThresholdPercent = 85,
+            RunAtStartup = true,
+            ProcessWhitelist = new List<string> { "game" },
+            DailyTimes = new List<string> { "12:00" },
+        };
+
+        var copy = original.Clone();
+        copy.ThresholdPercent = 60;
+        copy.RunAtStartup = false;
+        copy.ProcessWhitelist.Add("editor");
+        copy.DailyTimes.Add("20:00");
+
+        Assert.Equal(85, original.ThresholdPercent);
+        Assert.True(original.RunAtStartup);
+        Assert.Single(original.ProcessWhitelist);
+        Assert.Single(original.DailyTimes);
+    }
 }

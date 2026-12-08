@@ -48,11 +48,11 @@ public sealed class AppConfig
         IntervalEnabled = other.IntervalEnabled;
         IntervalMinutes = other.IntervalMinutes;
         ScheduleEnabled = other.ScheduleEnabled;
-        DailyTimes = other.DailyTimes;
+        DailyTimes = new List<string>(other.DailyTimes);
         WeeklyEnabled = other.WeeklyEnabled;
         WeeklyDay = other.WeeklyDay;
         KillThresholdMB = other.KillThresholdMB;
-        ProcessWhitelist = other.ProcessWhitelist; // setter 会重置 WhitelistSet 缓存
+        ProcessWhitelist = new List<string>(other.ProcessWhitelist); // setter 会重置 WhitelistSet 缓存
         SkipWhenFullscreen = other.SkipWhenFullscreen;
         HotkeyEnabled = other.HotkeyEnabled;
         HotkeyValue = other.HotkeyValue;
@@ -61,6 +61,17 @@ public sealed class AppConfig
         MinIntervalSeconds = other.MinIntervalSeconds;
 
         Sanitize(); // 兜底：保证目标对象始终钳制在安全范围
+    }
+
+    /// <summary>
+    /// 深拷贝一份独立配置（包含 RunAtStartup），供设置窗体编辑用：
+    /// 用户修改或导入配置后点「取消」不会污染正在运行中的配置实例。
+    /// </summary>
+    public AppConfig Clone()
+    {
+        var copy = new AppConfig { RunAtStartup = RunAtStartup };
+        copy.CopyFrom(this);
+        return copy;
     }
 
     // ---------- 清理方式开关 ----------
@@ -81,7 +92,11 @@ public sealed class AppConfig
     public bool KillActuallyTerminates { get; set; } = true;
 
     // ---------- 阈值触发 ----------
-    public bool ThresholdEnabled { get; set; } = true;
+    // 默认关闭。实测（本机 31.8 GB，355 进程）：一次清理让可用内存 +819 MB，
+    // 但这 819 MB 是从 Σ工作集 −2167 MB 里"搬"进 standby 的，物理内存没有多出来；
+    // 代价是随后 30 秒软缺页 +60%（19.6k → 31.4k/s）。自动定时清理等于定期自造缺页，
+    // 所以默认只保留手动"立即清理"。要恢复旧行为：设置里打开阈值触发，或 config.json 改 true。
+    public bool ThresholdEnabled { get; set; } = false;
     public int ThresholdPercent { get; set; } = 80;           // 内存占用超过此百分比触发
 
     // ---------- 固定间隔触发 ----------
@@ -153,6 +168,13 @@ public sealed class AppConfig
         DailyTimes = DailyTimes
             .Where(t => TimeSpan.TryParseExact(t, new[] { @"h\:mm", @"hh\:mm" }, null, out _))
             .DefaultIfEmpty("12:00")
+            .ToList();
+
+        // 白名单规范化：去空白、统一去掉尾部 .exe（兼容旧版从进程列表保存的带后缀条目）、忽略大小写去重
+        ProcessWhitelist = _processWhitelist
+            .Select(Core.ProcessFilter.NormalizeName)
+            .Where(static n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         // 每周触发日钳制：越界枚举值（手改 config / 导入外部配置可能写入 99 之类）回退到周日，

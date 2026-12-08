@@ -49,9 +49,10 @@ internal sealed class ProcessKiller : ICleaner
         foreach (var p in ProcessEnumerator.GetAll())
         {
             if (p.WorkingSetBytes <= 0) continue;
-            bool isProtected = ProcessProtection.CriticalProcesses.Contains(p.Name);
-            bool isWhitelisted = whitelist.Contains(p.Name);
-            list.Add(new ProcessMemInfo(p.Pid, p.Name, p.WorkingSetBytes, isProtected, isWhitelisted));
+            string normalized = ProcessFilter.NormalizeName(p.Name);
+            bool isProtected = ProcessProtection.CriticalProcesses.Contains(normalized);
+            bool isWhitelisted = whitelist.Contains(normalized) || whitelist.Contains(p.Name);
+            list.Add(new ProcessMemInfo(p.Pid, normalized, p.WorkingSetBytes, isProtected, isWhitelisted));
         }
         return list
             .OrderByDescending(p => p.WorkingSetBytes)
@@ -74,7 +75,8 @@ internal sealed class ProcessKiller : ICleaner
         var whitelist = ctx.Whitelist;
         bool kill = ctx.KillProcesses;
 
-        foreach (var p in ProcessEnumerator.GetAll())
+        var processes = ctx.ProcessesSnapshot ?? ProcessEnumerator.GetAll();
+        foreach (var p in processes)
         {
             try
             {

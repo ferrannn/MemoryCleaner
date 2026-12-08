@@ -13,7 +13,7 @@ internal sealed class AboutForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         AppIcon.Apply(this);
         ClientSize = new Size(480, 300); // 高度稍后按内容实算，见构造末尾
-        Font = new Font("Microsoft YaHei UI", 9f);
+        Font = UiTheme.FontBody;
         BackColor = Color.White;
 
         // 用 TableLayoutPanel 显式分行。Dock 的叠放次序依赖控件添加顺序，
@@ -54,7 +54,7 @@ internal sealed class AboutForm : Form
             AutoSize = true,
             Margin = new Padding(0, 8, 0, 8),
             ForeColor = Color.FromArgb(110, 110, 110),
-            Font = new Font("Microsoft YaHei UI", 8f),
+            Font = UiTheme.FontSub,
             Text = DataDirDescription(),
         }, 0, 1);
 
@@ -82,7 +82,7 @@ internal sealed class AboutForm : Form
         try
         {
             Directory.CreateDirectory(AppPaths.DataDir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = AppPaths.DataDir,
                 UseShellExecute = true,

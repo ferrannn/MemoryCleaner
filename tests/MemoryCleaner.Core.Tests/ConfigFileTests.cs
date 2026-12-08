@@ -22,12 +22,28 @@ public class ConfigFileTests
 
             Assert.True(File.Exists(path));
             Assert.Equal("{\"a\":1}", File.ReadAllText(path));
-            Assert.False(File.Exists(path + ".tmp"), "临时文件不应残留");
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
         }
         finally
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void CleanRecord_LegacyJsonWithoutHonestMetrics_DeserializesWithZeroDefaults()
+    {
+        const string legacyJson = """
+            [{"Time":"2026-11-12T12:00:00","Trigger":"手动","BytesFreed":1048576,"ProcessesTouched":12}]
+            """;
+
+        var records = System.Text.Json.JsonSerializer.Deserialize<List<Core.CleanRecord>>(legacyJson);
+
+        Assert.NotNull(records);
+        Assert.Single(records!);
+        Assert.Equal(1048576, records[0].BytesFreed);
+        Assert.Equal(0, records[0].WorkingSetDrop);
+        Assert.Equal(0, records[0].StandbyGrowth);
     }
 
     [Fact]

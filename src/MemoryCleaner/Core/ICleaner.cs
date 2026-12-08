@@ -10,7 +10,9 @@ public sealed record CleanContext(
     IReadOnlySet<string> Whitelist,      // 白名单：既不清理工作集也不结束的进程
     bool SystemCacheGentle,              // 系统缓存温和模式（仅 SystemCacheCleaner 使用）
     long KillThresholdBytes,             // 单进程工作集阈值（仅 ProcessKiller 使用）
-    bool KillProcesses);                 // true=真正结束 / false=仅提示（仅 ProcessKiller 使用）
+    bool KillProcesses,                  // true=真正结束 / false=仅提示（仅 ProcessKiller 使用）
+    IReadOnlyList<ProcessInfo>? ProcessesSnapshot = null, // 复用本轮已枚举的进程快照，避免重复系统调用
+    int ForegroundPid = 0);              // 当前前台活动窗口进程 PID（清理工作集时跳过，减少即时卡顿）
 
 /// <summary>
 /// 清理器统一接口。调度器只遍历注册的清理器，不再 if-else 硬编码。

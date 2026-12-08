@@ -10,9 +10,29 @@ namespace MemoryCleaner.Core;
 /// </summary>
 internal static class ProcessFilter
 {
+    /// <summary>
+    /// 统一进程名格式：去首尾空白并去掉尾部 ".exe"（忽略大小写）。
+    /// NtQuerySystemInformation 返回的 ImageName 带 ".exe"（如 explorer.exe），
+    /// 而 ProcessProtection、Process.ProcessName 与设置页白名单约定均不含 ".exe"；
+    /// 统一在此规范化，避免保护名单与白名单失效。
+    /// </summary>
+    public static string NormalizeName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        string trimmed = name.Trim();
+        return trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? trimmed[..^4]
+            : trimmed;
+    }
+
     /// <summary>命中保护名单（系统关键进程）或操作者白名单的进程一律跳过（既不清理工作集也不结束）。</summary>
     public static bool IsSkipped(string name, IReadOnlySet<string> neverKill, IReadOnlySet<string>? whitelist)
-        => neverKill.Contains(name) || (whitelist != null && whitelist.Contains(name));
+    {
+        string normalized = NormalizeName(name);
+        if (neverKill.Contains(normalized)) return true;
+        if (whitelist == null) return false;
+        return whitelist.Contains(normalized) || whitelist.Contains(name);
+    }
 
     /// <summary>工作集是否达到处理阈值（字节比较；工作集读失败传负值，必然 false）。</summary>
     public static bool ExceedsThreshold(long workingSetBytes, long thresholdBytes)
